@@ -28,7 +28,7 @@ def test_page_uses_only_host_art():
     for name in FILES:
         assert f"url(/assets/art/{name})" in PAGE
     assert "https://" not in PAGE.split("<script>")[0]
-    assert "public domain" not in PAGE.split("<style>", 1)[1].split("</style>", 1)[1]  # beta: no credit line on screen (CREDITS.txt keeps it)
+    assert "public domain" not in PAGE.split("<style>", 1)[1].split("</style>", 1)[1]  # 0.43.2: no credit line on screen (CREDITS.txt keeps it)
     assert "pesta-wide" not in PAGE and not (ART / "pesta-wide.jpg").exists()   # 0.43.1: one Pesta file
     assert 'id="ambient" type="checkbox"' in PAGE and 'store("fbx-ambient")' in PAGE   # B can be turned off
 

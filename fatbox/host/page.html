@@ -154,6 +154,14 @@
   .verbar { display: flex; align-items: center; gap: 12px; padding: 8px 20px; border-bottom: 1px solid var(--line);
             background: rgba(229,103,107,.12); color: var(--bad); font-weight: 600; }
   .verbar[hidden] { display: none; }
+  /* 0.45.0: the VM settings bar (INV-6): red while unsafe, green once Fix worked; the command for a two-PC lab */
+  #guardhint { font-weight: 400; font-size: 12px; }
+  #guardcmd { flex: 1; font-weight: 400; color: var(--text); background: var(--sunk); border: 1px solid var(--line); border-radius: 6px;
+              padding: 4px 10px; white-space: pre-wrap; word-break: break-all; user-select: all; }
+  #guardcmd[hidden] { display: none; }
+  .okbar { display: flex; align-items: center; gap: 12px; padding: 8px 20px; border-bottom: 1px solid var(--line);
+           background: color-mix(in srgb, var(--ok) 12%, transparent); color: var(--ok); font-weight: 600; }
+  .okbar[hidden] { display: none; }
   .empty { padding: 40px; text-align: center; color: var(--muted); }
   button.link { background: none; border: 0; padding: 0; color: var(--muted); text-decoration: underline; cursor: pointer; font: inherit; }
   button.link[hidden], .detail[hidden] { display: none; }
@@ -250,9 +258,6 @@
   .ldot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--muted); }
   .ldot.ok { background: var(--ok); } .ldot.warn { background: var(--warn); } .ldot.bad { background: var(--bad); } .ldot.accent { background: var(--accent); }
   .lpill { font-size: 11px; padding: 0 7px; border-radius: 9px; border: 1px solid var(--line); color: var(--muted); margin-left: 6px; }
-  .lmeter { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; margin: 2px 0 6px; max-width: 640px; }
-  .lmeter i { display: block; height: 100%; background: var(--accent); }
-  #lram { margin-bottom: 22px; }
   #labtable { margin-top: 4px; }
   #labtable td .b { margin-right: 6px; }
   .ladd { margin-top: 16px; padding: 12px 14px; border: 1px dashed var(--line); border-radius: 8px; color: var(--muted); max-width: 760px; }
@@ -273,10 +278,39 @@
                               linear-gradient(90deg, rgba(var(--art-ink),.7), transparent 45%); }
   .layout.amb:has(#pane-lab:not([hidden]))::before { opacity: 0; }  /* one drawing at a time */
   .hero { position: relative; height: 210px; margin: -18px 0 22px; }
-  .hero .htxt { position: absolute; left: 0; bottom: 26px; max-width: 460px; z-index: 1; }
-  .hero .hk { font-size: 11px; letter-spacing: .18em; text-transform: uppercase; color: var(--muted); }
-  .hero h2 { margin: 6px 0 6px; font-size: 26px; line-height: 1.15; font-weight: 600; color: var(--text); }
-  .hero .hs { color: var(--muted); }
+  /* 0.44.0 Crypt: the Lab tab in bone and ink. Square edges, hairlines, no blue; rust only when memory is short */
+  :root { --bone: #d9d3c5; --edge: #3d3b37; --rust: #c07a68; --thorn-off: #3a3936; }
+  :root[data-theme="light"] { --bone: #2a2824; --edge: #c9c5bb; --rust: #9a3f2c; --thorn-off: #c9c5bb; }
+  #pane-lab .sec { display: flex; align-items: center; gap: 14px; font-size: 11px; letter-spacing: .28em; text-transform: uppercase; color: var(--muted); margin: 0 0 14px; }
+  #pane-lab .sec::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, var(--edge), transparent); }
+  #pane-lab .lnode { border-radius: 0; border-color: var(--edge); background: rgba(var(--art-ink),.82); }
+  #pane-lab .lnode b { letter-spacing: .02em; }
+  #pane-lab .lnode.act { border-color: var(--muted); box-shadow: inset 3px 0 0 var(--bone); }
+  #pane-lab .lnode.add { border-color: var(--edge); background: none; }
+  #pane-lab .lnode.add:hover { border-color: var(--bone); color: var(--bone); }
+  #pane-lab .lwire { border-top-color: var(--muted); width: 46px; }
+  #pane-lab .ldot { border-radius: 0; width: 7px; height: 7px; transform: rotate(45deg); margin-right: 9px; vertical-align: 1px; }
+  #pane-lab .ldot.ok, #pane-lab .ldot.accent { background: var(--bone); } #pane-lab .ldot.bad { background: var(--rust); }
+  #pane-lab .lpill { border-radius: 0; border-color: var(--edge); letter-spacing: .1em; text-transform: uppercase; font-size: 10px; }
+  #lram { margin: 26px 0 30px; max-width: 820px; }
+  .lthorn { position: relative; padding-top: 18px; }
+  .lthorn svg { display: block; width: 100%; height: 34px; overflow: visible; }
+  .lres { position: absolute; top: 0; right: 0; font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  .lst { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  #lverdict { color: var(--bone); } #lverdict.no { color: var(--rust); }
+  #pane-lab #labtable th { font-weight: 400; font-size: 11px; letter-spacing: .2em; text-transform: uppercase; color: var(--muted); border-bottom-color: var(--edge); }
+  #pane-lab #labtable td { border-bottom-color: rgba(127,127,127,.15); }
+  #pane-lab #labtable td .b { border-radius: 0; background: transparent; border: 1px solid var(--edge); color: var(--bone); letter-spacing: .03em; }
+  #pane-lab #labtable td .b:hover { border-color: var(--bone); }
+  #pane-lab .ladd { border-radius: 0; border-color: var(--edge); background: rgba(var(--art-ink),.82); }
+  /* 0.44.0: thin black scrollbars with an etched thumb, everywhere (Windows' grey bar clashed) */
+  ::-webkit-scrollbar { width: 9px; height: 9px; }
+  ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+  ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: var(--sunk); }
+  ::-webkit-scrollbar-thumb { background: repeating-linear-gradient(0deg, var(--muted) 0 1px, var(--line) 1px 3px); border: 2px solid var(--sunk); }
+  ::-webkit-scrollbar-thumb:horizontal { background: repeating-linear-gradient(90deg, var(--muted) 0 1px, var(--line) 1px 3px); }
+  ::-webkit-scrollbar-thumb:hover { background: repeating-linear-gradient(0deg, var(--bone) 0 1px, var(--muted) 1px 3px); }
+  @supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; scrollbar-color: var(--muted) var(--sunk); } }
   #wait { position: absolute; inset: 0; z-index: 5; background: var(--bg); display: flex; align-items: center; padding-left: 9%; }
   #wait[hidden] { display: none; }
   #wait .art { position: absolute; inset: 0; background: url(/assets/art/pesta.jpg) 70% 58% / cover no-repeat; filter: var(--art-filter);
@@ -372,15 +406,18 @@
 </header>
 <pre class="detail" id="msgdetail" hidden></pre>
 <div class="verbar" id="verbar" hidden><span id="vermsg"></span><button class="b" id="ver-update">Update VM</button></div>
+<div class="verbar" id="guardbar" hidden><span id="guardmsg"></span><button class="b" id="guard-fix" title="Turn off the unsafe VirtualBox settings of this VM (only while it is off)">Fix settings</button><span class="muted" id="guardhint"></span><span class="mono" id="guardcmd" hidden></span></div>
+<div class="okbar" id="guardok" hidden><span>✓ VM settings fixed. If your clean snapshot was taken with them on, a revert brings them back: start the VM, then Make clean snapshot.</span><button class="b" id="guardok-hide">Hide</button></div>
+<div class="warnbar" id="guardwarn" hidden></div>
 <div class="layout" id="layout">
 <div class="content" id="content">
 <div id="wait" hidden><div class="art"></div><div class="wc"><div class="hk">Starting test VM</div><h2 id="waitname">Waiting for Windows</h2><div class="muted" id="waittext">The VM is on; Windows is still starting</div><div class="wbar"><i></i></div><button class="b" id="waithide" title="Hide this screen until the next start">Hide</button></div></div>
 <nav class="tabs" role="tablist">
-  <button class="tab on" id="tab-lab" role="tab" aria-selected="true" title="Your lab: this PC and its test VMs">Lab</button>
+  <button class="tab on" id="tab-lab" role="tab" aria-selected="true" title="Lab: this PC and its test VMs">Lab</button>
   <button class="tab" id="tab-fetch" role="tab" aria-selected="false">Fetch<span class="tsub" id="fetchstep"></span><span class="tspin" id="fetchspin" hidden></span><span class="tprog" id="fetchprog" hidden><i></i></span></button>
   <button class="tab" id="tab-static" role="tab" aria-selected="false">Triage &amp; Static Analysis</button>
   <button class="tab" id="tab-snaps" role="tab" aria-selected="false">Snapshots</button>
-  <button class="tab" id="tab-dynamic" role="tab" aria-selected="false" disabled title="Comes later (roadmap T-12)">Dynamic Analysis · later</button>
+  <button class="tab" id="tab-dynamic" role="tab" aria-selected="false" disabled title="Comes later">Dynamic Analysis · later</button>
   <span class="grow"></span>
   <button class="tab gear" id="tab-settings" role="tab" aria-selected="false" title="Settings: fetch defaults, filters, analysis, big files"><svg class="i"><use href="#i-gear"/></svg>Settings</button>
   <button class="tab" id="logshow" hidden title="Show the activity log">Activity log</button>
@@ -388,17 +425,19 @@
 <section class="pane" id="pane-lab" role="tabpanel">
 <div class="labbd" aria-hidden="true"><i></i></div>
 <main class="labhome">
-  <div class="hero"><div class="htxt"><div class="hk">FatBox · static malware lab</div><h2>Your lab</h2><div class="hs" id="lablayout"></div></div></div>
+  <div class="hero"></div>
+  <div class="sec">Overview</div>
   <div class="labmap">
     <div class="lnode" id="lhost"><b id="lhostname">This PC</b><span class="muted" id="lhostram"></span></div>
     <div class="lwire"></div>
     <div class="lvms" id="lvms"></div>
   </div>
   <div id="lram" hidden>
-    <div class="cap">Memory on this PC <span class="muted" id="lramtotal"></span></div>
-    <div class="lmeter"><i id="lmused"></i></div>
-    <div class="muted" id="lramtext"></div>
+    <div class="sec">Memory</div>
+    <div class="lthorn"><span class="lres" id="lres">2 GB kept for Windows</span><svg id="lthorn" viewBox="0 0 820 34" preserveAspectRatio="none" aria-hidden="true"></svg></div>
+    <div class="lst"><span id="lramtext"></span><span id="lverdict"></span></div>
   </div>
+  <div class="sec">Test VMs</div>
   <table id="labtable">
     <thead><tr><th>Active</th><th>Test VM</th><th>State</th><th>Size</th><th>Clean snapshot</th><th></th></tr></thead>
     <tbody id="labrows"></tbody>
@@ -500,7 +539,7 @@
    <b>Two PCs</b><span class="d">GUI here, test VM in VirtualBox on another PC.</span></button>
   <button class="labcard" data-layout="two-vms"><svg viewBox="0 0 200 74"><rect class="pc" x="4" y="4" width="192" height="66" rx="6"/><text x="12" y="17">One PC (VirtualBox)</text><rect class="gui" x="16" y="26" width="76" height="34" rx="5"/><text x="24" y="46">GUI in a VM</text><line class="wire" x1="92" y1="43" x2="112" y2="43"/><rect class="vmb" x="112" y="26" width="72" height="34" rx="5"/><text x="126" y="46">Test VM</text></svg>
    <b>Two VMs</b><span class="d">GUI in a VM, test VM beside it (same PC), or GUI in a VM on another PC.</span></button>
-  <button class="labcard" disabled title="Later (ROADMAP T-20): needs a way to wipe the PC after every run"><svg viewBox="0 0 200 74"><rect class="pc" x="2" y="12" width="80" height="58" rx="6"/><text x="10" y="25">This PC</text><rect class="gui" x="12" y="32" width="60" height="30" rx="5"/><text x="30" y="51">GUI</text><line class="wire" x1="82" y1="46" x2="112" y2="46"/><rect class="pc" x="112" y="4" width="86" height="66" rx="6" style="stroke:var(--bad)"/><text x="120" y="17">Test PC</text><text x="122" y="47">no VM</text></svg>
+  <button class="labcard" disabled title="Later: needs a way to wipe the PC after every run"><svg viewBox="0 0 200 74"><rect class="pc" x="2" y="12" width="80" height="58" rx="6"/><text x="10" y="25">This PC</text><rect class="gui" x="12" y="32" width="60" height="30" rx="5"/><text x="30" y="51">GUI</text><line class="wire" x1="82" y1="46" x2="112" y2="46"/><rect class="pc" x="112" y="4" width="86" height="66" rx="6" style="stroke:var(--bad)"/><text x="120" y="17">Test PC</text><text x="122" y="47">no VM</text></svg>
    <b>Test PC without a VM</b><span class="d">Later: no snapshot means no clean revert.</span></button>
  </div>
  <div id="labremote">
@@ -545,12 +584,12 @@
   <div class="srow"><div class="l">capa on packed programs<div class="d">Packed = capa only sees the unpacker</div></div><div class="ctl"><select id="s-capapacked"><option value="skip">Skip</option><option value="run">Run anyway</option></select></div></div>
  </div>
  <div class="card"><h3>Files over the unpack limit <span class="lockb">🔒 safety limit</span></h3>
-  <div class="srow"><div class="l">Unpack limit<div class="d">Zip-bomb guard (SPEC). Can go lower, never off</div></div><div class="ctl"><select id="s-cap"><option value="25">25 MB</option><option value="50">50 MB</option><option value="100">100 MB</option></select></div></div>
+  <div class="srow"><div class="l">Unpack limit<div class="d">Zip-bomb guard. Can go lower, never off</div></div><div class="ctl"><select id="s-cap"><option value="25">25 MB</option><option value="50">50 MB</option><option value="100">100 MB</option></select></div></div>
   <div class="srow"><div class="l">When a sample is bigger<div class="d">The file itself is never kept</div></div><div class="ctl"><select id="s-toobig"><option value="skip">Skip</option><option value="info">Keep its info only</option></select></div></div>
   <div class="srow"><div class="l"></div><div class="d muted">"Keep its info only" adds a library row with hash, family, type and tags, marked <b>too big · not analysed</b>.</div></div>
  </div>
  <div class="card"><h3>FatBox in the VM</h3>
-  <div class="srow"><div class="l">Update<div class="d">Pulls the latest FatBox from GitHub. Network ON only while it runs</div></div><div class="ctl"><button class="b ib" id="vm-update"><svg class="i"><use href="#i-upd"/></svg>Update VM</button><span class="muted">host and VM must run the same version</span></div></div>
+  <div class="srow"><div class="l">Update<div class="d">Copies this PC's FatBox into the VM (two PCs: from GitHub). Network ON only for the libraries or download</div></div><div class="ctl"><button class="b ib" id="vm-update"><svg class="i"><use href="#i-upd"/></svg>Update VM</button><span class="muted">host and VM must run the same version</span></div></div>
  </div>
  <div class="card"><h3>Sources &amp; keys</h3>
   <div class="srow"><div class="l">API keys</div><div class="d muted">Keys live only in the VM (MB_API_KEY, config.toml) and are never shown or typed here. To check them, in the VM run <span class="mono">python -m fatbox sources</span>.</div></div>
@@ -601,7 +640,7 @@ $("msgmore").onclick = () => {
 let vmTimer = null, vmInfo = null, vmBusy = false, vmFails = 0, fetchRunning = false, verOk = null;
 const OFF = ["poweroff", "aborted", "saved", "abortedsaved", "aborted-saved"];
 const HUNG = ["paused", "stuck", "gurumeditation", "stopping", "starting"];  // same as server.py HUNG
-const VM_BTNS = ["vm-start", "vm-startgui", "vm-shutdown", "vm-poweroff", "vm-revert", "vm-take", "vm-net", "vm-update"];
+const VM_BTNS = ["vm-start", "vm-startgui", "vm-shutdown", "vm-poweroff", "vm-revert", "vm-take", "vm-net", "vm-update", "guard-fix"];
 
 // Network badge: ON is normal only while a job runs; ON with nothing running means someone turned it on by hand.
 function netBadge() {
@@ -628,6 +667,7 @@ function vmButtons() {
     $("vm-take").disabled = !off;  // 0.39.3: only while off (a running VM's RAM would be saved on the host)
     $("vm-net").disabled = !stable || fetchRunning;
     $("vm-update").disabled = !running || fetchRunning;
+    $("guard-fix").disabled = !["poweroff", "aborted"].includes(j.state) || fetchRunning;  // VirtualBox: only while off
     if (!j.action) $("vmbusy").textContent = stable ? "" : "VM is " + j.state + "...";
   }
   const why = !j ? "" : j.state !== "running" ? "Start the VM first" : verOk === false ? "VM and host versions differ" : "";
@@ -648,6 +688,7 @@ async function vm() {
     if (was && was !== "running" && b.key === "running") setTimeout(version, j.run_level == null ? 60000 : 0);
     $("vmname").textContent = j.vm;
     labLabel(j.lab);
+    guardBar(j);
     showBadge(b);
     waitScreen({ ...j, badge: b });
     netBadge();
@@ -664,6 +705,39 @@ async function vm() {
     if (++vmFails >= 3) { showBadge({ key: "not_responding", label: "not responding", tone: "bad", pulse: false }); say(e.message, e.detail); }
   }
 }
+
+// 0.45.0 (INV-6): the VM's sharing and network settings, as VirtualBox reports them (the host checks them, text only).
+// Red bar while one is open: every job refuses then. Fix settings works on one PC while the VM is off; a two-PC
+// lab gets the command to run on the test PC instead (its gate never lets FatBox change settings).
+let guardFixing = false;
+function guardBar(j) {
+  const g = Array.isArray(j.guard) ? j.guard : [];
+  const blocks = g.filter(p => p && p.level === "block").map(p => String(p.text));
+  const warns = g.filter(p => p && p.level === "warn").map(p => String(p.text));
+  const remote = !!(j.lab && j.lab.remote), off = ["poweroff", "aborted"].includes(j.state);
+  $("guardbar").hidden = !blocks.length;
+  if (blocks.length) {
+    $("guardok").hidden = true;
+    $("guardmsg").textContent = "⛔ VM settings not safe: " + blocks.join("; ") +
+      ". Fetch, Browse, Triage, Update VM and Make clean snapshot are off.";
+    $("guard-fix").hidden = remote;
+    $("guardhint").textContent = remote ? "On the test PC, with the VM off, run:" : off ? "" : "Shut down the VM first";
+    $("guardcmd").hidden = !remote;
+    $("guardcmd").textContent = remote ? String(j.guard_fix || "") : "";
+  } else if (guardFixing) {
+    $("guardok").hidden = false;
+  }
+  guardFixing = false;
+  $("guardwarn").hidden = !!blocks.length || !warns.length;
+  $("guardwarn").textContent = warns.length ? "⚠ " + warns.join("; ") + ". Nothing is blocked." : "";
+}
+$("guard-fix").onclick = () => {
+  if (!vmInfo || !confirm(`Turn off the unsafe VirtualBox settings of "${vmInfo.vm}"?\n\n` +
+      "Clipboard, drag-and-drop and shared folders between this PC and the VM, network cards 2-8, card 1 back to NAT.")) return;
+  guardFixing = true;
+  vmDo("fix-settings", {}, "fixing VM settings");
+};
+$("guardok-hide").onclick = () => { $("guardok").hidden = true; };
 
 // 0.31.0: one word for the VM, from the host (VirtualBox state + Windows ready + FatBox's own job). Text only.
 const TONES = ["ok", "warn", "accent", "muted", "bad"];
@@ -1396,11 +1470,38 @@ $("tab-settings").onclick = () => { showTab("settings"); prefs(); labLoad(); };
 
 // ---- 0.41.0 Lab tab (T-24 part 1) ------------------------------------------------------
 // Everything shown comes from /api/labmap (host + VirtualBox); built with textContent, never as HTML.
-const GB = mb => (mb / 1024).toFixed(mb >= 10240 ? 0 : 1).replace(/\.0$/, "") + " GB";
+// 0.44.0: one decimal everywhere, so used + available always adds up to the usable total
+const GB = mb => (mb / 1024).toFixed(1).replace(/\.0$/, "") + " GB";
+// 0.44.0 Crypt: memory as an ink-drawn thorn branch. Drawn from numbers only (no text from anywhere goes in).
+function thorn(svg, used, reserve) {
+  const NS = "http://www.w3.org/2000/svg", W = 820, mk = (t, a, p) => { const e = document.createElementNS(NS, t);
+    for (const k in a) e.setAttribute(k, a[k]); p.append(e); return e; };
+  let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  svg.replaceChildren();
+  const defs = mk("defs", {}, svg), f = mk("filter", { id: "fbx-rough" }, defs);
+  mk("feTurbulence", { type: "fractalNoise", baseFrequency: ".9", numOctaves: "2", seed: "3" }, f);
+  mk("feDisplacementMap", { in: "SourceGraphic", scale: "2.2" }, f);
+  const cp = mk("clipPath", { id: "fbx-used" }, defs);
+  mk("rect", { x: 0, y: -10, width: Math.max(0, Math.min(1, used)) * W, height: 60 }, cp);
+  const pts = []; let d = "M0 17";
+  for (let x = 0; x <= W; x += 10) { const y = 17 + Math.sin(x / 37) * 2.2 + (rnd() - .5) * 1.6; pts.push([x, y]); d += ` L${x} ${y.toFixed(1)}`; }
+  const g = mk("g", { filter: "url(#fbx-rough)" }, svg);
+  for (const [col, w, clip] of [["var(--thorn-off)", 1.6, false], ["var(--bone)", 2.1, true]]) {
+    const gg = mk("g", clip ? { "clip-path": "url(#fbx-used)" } : {}, g);
+    mk("path", { d, fill: "none", stroke: col, "stroke-width": w, "stroke-linecap": "round" }, gg);
+    seed = 29;
+    for (const [x, y] of pts) {
+      if (rnd() < .55) { const dir = rnd() < .5 ? -1 : 1, len = 5 + rnd() * 7, hook = (rnd() - .3) * 6;
+        mk("path", { d: `M${x - 2.2} ${y} Q${x + hook * .3} ${y + dir * len * .6} ${x + hook} ${y + dir * len} L${x + 2.4} ${y} Z`, fill: col }, gg); }
+      if (rnd() < .12) mk("path", { d: `M${x} ${y} q6 -6 14 -9`, fill: "none", stroke: col, "stroke-width": w * .6 }, gg);
+    }
+  }
+  if (reserve > 0 && reserve < 1) { const rx = (1 - reserve) * W;
+    mk("line", { x1: rx, x2: rx, y1: 3, y2: 31, stroke: "var(--muted)", "stroke-width": 1, "vector-effect": "non-scaling-stroke" }, svg); }
+}
 function labMapRender(m) {
-  $("lablayout").textContent = (LAYOUT_NAMES[m.layout] || m.layout) + (m.address ? " (" + m.address + ")" : "");
   $("lhostname").textContent = m.layout === "one-pc" ? "This PC" : "Test PC";
-  $("lhostram").textContent = m.host ? GB(m.host.total_mb) + " RAM · FatBox " + m.version : "FatBox " + m.version;
+  $("lhostram").textContent = m.host ? GB(m.host.total_mb) + " usable · FatBox " + m.version : "FatBox " + m.version;
   const box = $("lvms"); box.replaceChildren();
   const rows = $("labrows"); rows.replaceChildren();
   for (const v of m.vms) {
@@ -1412,7 +1513,7 @@ function labMapRender(m) {
     box.append(n);
     const tr = document.createElement("tr");
     const size = (v.cpus ? v.cpus + " vCPU · " : "") + (v.memory_mb ? GB(v.memory_mb) : "");
-    tr.append(el("td", v.active ? "◉" : "○"), el("td", v.name), el("td", String(b.label)), el("td", size || "—"),
+    tr.append(el("td", v.active ? "◆" : "◇"), el("td", v.name), el("td", String(b.label)), el("td", size || "—"),
               el("td", v.clean_snapshot || "none yet"));
     const act = el("td"), off = OFF.includes(v.state);
     const btn = (label, id) => { const x = el("button", label, "b"); x.onclick = () => $(id).click(); return x; };
@@ -1424,11 +1525,13 @@ function labMapRender(m) {
   box.append(add);
   $("lram").hidden = !m.host;
   if (m.host) {
-    const used = m.host.total_mb - m.host.free_mb, size = m.vms[0] && m.vms[0].memory_mb;
-    $("lramtotal").textContent = "· " + GB(m.host.total_mb);
-    $("lmused").style.width = Math.min(100, Math.round(100 * used / m.host.total_mb)) + "%";
-    $("lramtext").textContent = "In use " + GB(used) + " · free " + GB(m.host.free_mb) +
-      (m.another_fits == null ? "" : m.another_fits ? " → another " + GB(size) + " test VM fits" : " → no room for another " + GB(size) + " test VM right now");
+    const t = m.host.total_mb, free = m.host.free_mb, used = t - free, size = m.vms[0] && m.vms[0].memory_mb, res = m.reserve_mb || 0;
+    thorn($("lthorn"), used / t, res / t);
+    $("lres").hidden = !res; $("lres").textContent = GB(res) + " kept for Windows";
+    $("lramtext").textContent = GB(used) + " used · " + GB(free) + " available · " + GB(t) + " usable";
+    const v = $("lverdict"); v.className = m.another_fits === false ? "no" : "";
+    v.textContent = m.another_fits == null ? "" : m.another_fits ? "Enough free memory to run a second test VM (" + GB(size) + ")"
+      : "Not enough free memory to run a second test VM (needs " + GB(size + res) + " free, " + GB(free) + " free now)";
   }
 }
 async function labMap() { try { labMapRender(await api("/api/labmap")); } catch (e) { say(e.message, e.detail); } }

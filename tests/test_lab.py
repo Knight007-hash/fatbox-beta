@@ -213,7 +213,7 @@ def test_two_pcs_end_to_end(lab, remote_lab, tmp_path, monkeypatch):
     # first check pins the test PC's key, then everything is green
     ctl2 = Controller(s)
     res = labmod.run_checks(s, ctl2.version_check)
-    assert [r[0] for r in res] == ["ok", "ok", "ok"], res
+    assert [r[0] for r in res] == ["ok", "ok", "ok", "ok"], res
     assert "pinned now" in res[0][1]
     # the real work goes through ssh + gate: list and report
     assert [r["sha256"] for r in ctl2.list_samples()] == [sha]
@@ -258,7 +258,7 @@ def test_lab_gui_endpoints(lab, remote_lab, tmp_path):
     try:
         code, v = call("/api/lab")
         assert code == 200 and v["lab"]["layout"] == "one-pc" and not v["checked"]
-        assert call("/api/vm")[1]["lab"] == {"layout": "one-pc", "address": "", "problem": None}
+        assert call("/api/vm")[1]["lab"] == {"layout": "one-pc", "address": "", "problem": None, "remote": False}
         # a hostile or mistyped address never reaches ssh
         code, e = call("/api/lab/save", {"lab": {"layout": "two-pcs", "address": "-oProxyCommand=calc", "login": "lab"}})
         assert code == 400 and ctl.s.lab.layout == "one-pc" and not (home / "lab.json").exists()
@@ -299,8 +299,11 @@ def _one_pc_running(tmp_path):
     s = types.SimpleNamespace(lab=LabSettings("one-pc", "", "", 22), vboxmanage=str(vbm), vm="fatbox-vm")
 
     def run(argv, **kw):
-        return types.SimpleNamespace(returncode=0, stdout=b'VMState="running"\n', stderr=b"")
+        return types.SimpleNamespace(returncode=0, stdout=b'VMState="running"\n' + SAFE, stderr=b"")
     return s, run
+
+
+SAFE = b'nic1="nat"\nclipboard="disabled"\ndraganddrop="disabled"\n'
 
 
 def test_old_vm_version_only_warns(tmp_path, monkeypatch):
@@ -308,7 +311,22 @@ def test_old_vm_version_only_warns(tmp_path, monkeypatch):
     monkeypatch.setattr(labmod, "vbm_argv", lambda s, args, **kw: [s.vboxmanage, *args])
     old = {"vm": "0.30.0", "ok": False, "message": "The VM runs FatBox 0.30.0, the host 0.38.1. ... click Update VM."}
     res = labmod.run_checks(s, lambda: old, run=run)
-    assert [r[0] for r in res] == ["ok", "warn"] and "Update VM" in res[-1][1]
+    assert [r[0] for r in res] == ["ok", "ok", "warn"] and "Update VM" in res[-1][1]
+
+
+def test_lab_check_lists_open_settings_but_never_locks(tmp_path, monkeypatch):
+    """0.45.0: an open clipboard shows in Test connection as a warning; the lock is each job's own check."""
+    import types
+    s, _ = _one_pc_running(tmp_path)
+    monkeypatch.setattr(labmod, "vbm_argv", lambda s, args, **kw: [s.vboxmanage, *args])
+
+    def run(argv, **kw):
+        return types.SimpleNamespace(returncode=0, stdout=b'VMState="poweroff"\nnic1="nat"\nclipboard="bidirectional"\n'
+                                                          b'draganddrop="disabled"\n', stderr=b"")
+    res = labmod.run_checks(s, None, run=run)
+    assert ("warn", "VM settings: clipboard is on (bidirectional): Fetch and the other steps refuse to start until "
+                    "it is fixed") in res
+    assert "bad" not in [r[0] for r in res]
 
 
 def test_guest_not_ready_only_warns(tmp_path, monkeypatch):
@@ -319,7 +337,7 @@ def test_guest_not_ready_only_warns(tmp_path, monkeypatch):
     def not_ready():
         raise GuestError("Windows in the VM is not ready for FatBox yet.")
     res = labmod.run_checks(s, not_ready, run=run)
-    assert [r[0] for r in res] == ["ok", "warn"] and "doesn't block" in res[-1][1]
+    assert [r[0] for r in res] == ["ok", "ok", "warn"] and "doesn't block" in res[-1][1]
 
 
 def test_lab_problem_ignores_warnings():

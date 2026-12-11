@@ -21,16 +21,26 @@ def save(**kw):
             fh.write(" ".join(argv) + "\n")
 
 
+# 0.45.0: the sharing and network settings a set-up VM has, in VirtualBox 7's order; a test changes them with
+# vm["settings"] (a value of None leaves the line out, as when VirtualBox doesn't print it)
+SETTINGS = {"nic1": "nat", **{f"nic{n}": "none" for n in range(2, 9)}, "usb": "off", "clipboard": "disabled",
+            "clipboard_file_transfers": "off", "draganddrop": "disabled", "vrde": "off"}
+
 if argv[:1] == ["showvminfo"]:
-    print(f'name="fatbox-vm"\nVMState="{vm["state"]}"\nnic1="nat"\ncableconnected1="{vm["cable"]}"\n'
+    print(f'name="fatbox-vm"\nVMState="{vm["state"]}"\ncableconnected1="{vm["cable"]}"\n'
           f'VMStateChangeTime="2026-11-22T10:00:{vm.get("since", 0):02d}.000000000"\nmemory=8192\ncpus=4')
+    for k, v in {**SETTINGS, **vm.get("settings", {})}.items():
+        if v is not None:
+            print(f'"{k}"="{v}"' if not k.isidentifier() else f'{k}="{v}"')
     if "runlevel" in vm:  # 0.31.0: Guest Additions run level (only some tests set it)
         print(f'GuestAdditionsRunLevel={vm["runlevel"]}')
+    for k, v in vm.get("guest_says", {}).items():  # what a hacked guest could report: printed last, like VirtualBox
+        print(f'{k}="{v}"')
     sys.exit(0)
 if argv[:1] == ["startvm"]:
     if vm["state"] == "running":
         sys.exit("VBoxManage: error: already running")
-    # FAKE_NEM: VirtualBox on Hyper-V can't resume saved memory (the 0.18.0 live test, VirtualBox 7.2)
+    # FAKE_NEM: VirtualBox on Hyper-V can't resume saved memory (0.18.0, VirtualBox 7.2)
     if vm["state"] in ("saved", "abortedsaved") and os.environ.get("FAKE_NEM"):
         save(state="abortedsaved")
         sys.exit("VBoxManage: error: The VM session was closed before any attempt to power it on")
@@ -60,7 +70,25 @@ if argv[:1] == ["discardstate"]:
 if argv[:1] == ["modifyvm"]:
     if vm["state"] in ("running", "saved", "abortedsaved"):
         sys.exit(f"VBoxManage: error: machine is locked ({vm['state']})")
-    save(cable=argv[argv.index("--cableconnected1") + 1])
+    names = {"--clipboard-mode": "clipboard", "--clipboard-file-transfers": "clipboard_file_transfers",
+             "--drag-and-drop": "draganddrop", **{f"--nic{n}": f"nic{n}" for n in range(1, 9)}}
+    settings, cable = dict(vm.get("settings", {})), vm["cable"]
+    flags = argv[2:]
+    for flag, value in zip(flags[::2], flags[1::2]):
+        if flag == "--cableconnected1":
+            cable = value
+        elif flag in names:   # VirtualBox prints "off" for file transfers that were set "disabled"
+            settings[names[flag]] = "off" if flag == "--clipboard-file-transfers" and value == "disabled" else value
+        else:
+            sys.exit(f"VBoxManage: error: unknown option {flag}")
+    save(cable=cable, settings=settings)
+    sys.exit(0)
+if argv[:2] == ["sharedfolder", "remove"]:
+    if vm["state"] in ("running", "saved", "abortedsaved") and "--transient" not in argv:
+        sys.exit(f"VBoxManage: error: machine is locked ({vm['state']})")
+    name = argv[argv.index("--name") + 1]
+    settings = {k: v for k, v in vm.get("settings", {}).items() if not (k.startswith("SharedFolderName") and v == name)}
+    save(settings=settings)
     sys.exit(0)
 if argv[:1] == ["snapshot"]:
     import hashlib
@@ -102,7 +130,7 @@ if argv[:1] == ["guestcontrol"] and argv[2] == "copyto":  # 0.42.0 Update VM: th
     import shutil
     assert "--passwordfile" in argv and "--password" not in argv
     target = argv[argv.index("--target-directory") + 1]
-    if not target.endswith(("/", "\\")):  # 0.42.1 live: VirtualBox 7 takes it as a file name and fails
+    if not target.endswith(("/", "\\")):  # 0.42.1: VirtualBox 7 takes it as a file name and fails
         sys.exit("VBoxManage: error: File copy failed\nVBoxManage: error: Guest file \"" + target + "\" already exists")
     fail = os.environ.get("FAKE_COPY_FAIL")
     if fail == "all" or (fail == "first" and target.rstrip("/") == os.environ.get("FAKE_GUEST_DIR", "")):
@@ -134,13 +162,13 @@ if STATE:  # what the guest ran and whether it had network at that moment (tests
         fh.write(f"{rest[0] if rest else '?'} cable={vm['cable']}\n")
 if mode == "booting":
     sys.exit("VBoxManage.exe: error: Waiting for guest process failed: The guest execution service is not ready (yet)")
-if mode == "starting":  # 0.39.1 live: VM "running", guest control not up yet, for the first N guest calls
+if mode == "starting":  # 0.39.1: VM "running", guest control not up yet, for the first N guest calls
     n_file = (STATE or os.environ["FAKE_VM_FILE"]) + ".starting"
     n = int(open(n_file).read()) if os.path.exists(n_file) else 0
     open(n_file, "w").write(str(n + 1))
     if n < int(os.environ.get("FAKE_GUEST_STARTING", "0")):
         sys.exit("VBoxManage.exe: error: Error starting guest session (current status is: starting)")
-if mode == "noadditions":  # the exact text VirtualBox 7 printed in the live test while Windows was still booting
+if mode == "noadditions":  # the exact text VirtualBox 7 printed while Windows was still booting
     sys.exit("VBoxManage.exe: error: Guest Additions are not installed or not ready (yet)\n"
              "VBoxManage.exe: error: Details: code VBOX_E_GSTCTL_GUEST_ERROR (0x80bb000f), component GuestWrap, "
              "interface IGuest, callee IUnknown\nVBoxManage.exe: error: Context: \"CreateSession(Bstr(pCtx->strUsername)"

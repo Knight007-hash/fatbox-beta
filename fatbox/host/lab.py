@@ -146,6 +146,16 @@ def run_checks(s: HostSettings, version_check=None, run=subprocess.run) -> list[
     m = re.search(rb'^VMState="([a-z]+)"', r.stdout, re.M)
     state = m.group(1).decode() if m else "unknown"
     out.append(("ok", f"VirtualBox found VM '{s.vm}' ({state})"))
+    # 0.45.0: the sharing and network settings, from the same VirtualBox answer. Only listed here, never a lock:
+    # every job checks them again itself (Controller.guard_check), so a fixed setting doesn't stay locked
+    from fatbox.host import vmguard
+    from fatbox.host.vmctl import VmControl   # vmctl imports this module
+    probs = vmguard.check(VmControl._kv(r.stdout.decode(errors="replace")))
+    for p in probs:
+        out.append(("warn", f"VM settings: {p.text}" + (": Fetch and the other steps refuse to start until it is "
+                                                         "fixed" if p.level == vmguard.BLOCK else "")))
+    if not probs:
+        out.append(("ok", "VM settings: clipboard, drag-and-drop, shared folders and extra network cards are off"))
     if state != "running":
         out.append(("warn", "The VM is not running: start it to compare FatBox versions."))
     elif version_check is not None:

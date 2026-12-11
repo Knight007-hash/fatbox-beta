@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 TYPE_GROUPS = {
-    "exe": ["exe"], "dll": ["dll"], "office": ["doc", "xls", "ppt", "msi"], "lnk": ["lnk"], "elf": ["elf"],
+    "exe": ["exe"], "dll": ["dll"], "office": ["doc", "xls", "ppt", "msi", "docx", "xlsx", "pptx", "docm", "xlsm", "pptm"], "lnk": ["lnk"], "elf": ["elf"],
     "pdf": ["pdf"], "ps1": ["ps1"],
 }
 

@@ -18,7 +18,7 @@ import pytest
 from fatbox.config import load_config
 from fatbox.host import codepush, validate
 from fatbox.host.controller import Controller, fetch_args, fetch_deadline_s
-from fatbox.host.server import Job, make_handler, page_csp
+from fatbox.host.server import POST_MAX_BYTES, Job, make_handler, page_csp
 from fatbox.host.settings import HostSettings, default_home
 from fatbox.host.vbox import GuestError
 from fatbox.report import write_reports
@@ -226,7 +226,7 @@ def test_update_vm_copy_failure_keeps_the_network_off(lab, monkeypatch):
 
 
 def test_update_vm_uses_the_public_folder_when_the_fatbox_folder_refuses(lab, monkeypatch, tmp_path):
-    """0.42.1 live: copyto into the FatBox folder failed; a folder every user can write is the second try."""
+    """0.42.1: copyto into the FatBox folder failed; a folder every user can write is the second try."""
     ctl, _, _ = lab
     public = tmp_path / "Public"
     public.mkdir()
@@ -386,7 +386,7 @@ def test_host_gui_endpoints(lab):
         with pytest.raises(urllib.error.HTTPError) as e:
             post("/api/fetch", {"mode": "tag", "value": "a;b"})
         assert e.value.code == 400
-        for bad_len in ("-1", "abc", str(64 * 1024 + 1)):
+        for bad_len in ("-1", "abc", str(POST_MAX_BYTES + 1)):
             conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
             conn.putrequest("POST", "/api/fetch")
             for k, v in (("Cookie", "fbx=tok123"), ("X-FatBox", "1"), ("Content-Length", bad_len)):
@@ -571,7 +571,7 @@ def test_versions_must_match_exactly(lab, monkeypatch):
     from fatbox import __version__
     ctl, _, _ = lab
     assert ctl.version_check() == {"host": __version__, "vm": __version__, "ok": True, "message": None}
-    for mode, vm, words in (("oldvm", "0.0.1", "click Update VM"), ("newvm", "999.0.0", "git pull on the host"),
+    for mode, vm, words in (("oldvm", "0.0.1", "click Update VM"), ("newvm", "999.0.0", "git pull on this PC"),
                             ("hostile", None, "unknown version")):
         monkeypatch.setenv("FAKE_GUEST", mode)
         v = ctl.version_check()
@@ -604,7 +604,7 @@ def test_version_endpoint_and_cli(lab, monkeypatch, capsys):
     assert cli.main(["check"]) == 0 and "versions match" in capsys.readouterr().out
 
 
-# --- live-test fixes (T-2 PR): network at boot, plain-words errors, host ahead of GitHub main ------------------
+# --- network at boot, plain-words errors, host on another git branch ------------------
 def test_vm_never_boots_with_the_network_on(vmctl, monkeypatch):
     vm, f = vmctl
     f.write_text(json.dumps({"state": "poweroff", "cable": "on", "snaps": [], "current": None}))
@@ -669,21 +669,21 @@ def test_api_errors_carry_details_separately(lab, monkeypatch):
         httpd.shutdown()
 
 
-def test_host_ahead_of_github_main_is_explained(lab, monkeypatch):
+def test_host_on_another_branch_is_explained(lab, monkeypatch):
     ctl, _, _ = lab
-    monkeypatch.setattr(ctl, "branch", lambda: "claude/some-feature")
+    monkeypatch.setattr(ctl, "branch", lambda: "feature/some-change")
     monkeypatch.setenv("FAKE_GUEST", "oldvm")
     msg = ctl.version_check()["message"]
-    assert "click Update VM" in msg and "branch 'claude/some-feature', not main" in msg and "git checkout main" in msg
+    assert "click Update VM" in msg and "git branch 'feature/some-change'" in msg and "the same code" in msg
     lines = []
-    assert ctl.update_vm(lines.append) == 0     # the update itself is fine: the VM is already on newest main
-    assert lines[-1].startswith("--- still different from the host:") and "git checkout main" in lines[-1]
+    assert ctl.update_vm(lines.append) == 0     # the update itself is fine
+    assert lines[-1].startswith("--- still different from the host:") and "git branch" in lines[-1]
     monkeypatch.setattr(ctl, "branch", lambda: "main")
-    assert "not main" not in ctl.version_check()["message"]
+    assert "git branch" not in ctl.version_check()["message"]
 
 
 def test_update_vm_waits_while_guest_session_is_starting(lab, monkeypatch):
-    """0.39.1 live bug: right after a boot VirtualBox says "running" but guest control answers "Error starting
+    """0.39.1: right after a boot VirtualBox says "running" but guest control answers "Error starting
     guest session (current status is: starting)". Update VM (and every step before the cable goes in) waits for
     it instead of failing; the network stays off until FatBox answers."""
     ctl, _, _ = lab
@@ -708,7 +708,7 @@ def test_still_starting_after_the_wait_fails_with_the_network_off(lab, monkeypat
 
 
 def test_terminated_guest_session_counts_as_not_ready():
-    """0.39.2 live: a VM still busy after a boot also answers "current status is: terminated"."""
+    """0.39.2: a VM still busy after a boot also answers "current status is: terminated"."""
     from fatbox.host.vbox import explain, not_ready
     raw = "VBoxManage.exe: error: Error starting guest session (current status is: terminated)"
     assert not_ready(raw) and explain(raw).startswith("Windows in the VM is not ready for FatBox yet")

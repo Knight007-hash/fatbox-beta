@@ -6,6 +6,7 @@ import subprocess
 import threading
 import time
 
+from fatbox.host import vmguard
 from fatbox.host.lab import vbm_argv
 from fatbox.host.labmap import as_int
 from fatbox.host.settings import HostSettings
@@ -69,8 +70,13 @@ class VmControl:
         return out
 
     # ---- read ------------------------------------------------------------
+    def read(self) -> dict[str, str]:
+        """VirtualBox's own view of the VM (host side, never the guest), as name -> value."""
+        return self._kv(self._vbm("showvminfo", self.s.vm, "--machinereadable", timeout=30))
+
     def info(self) -> dict:
-        kv = self._kv(self._vbm("showvminfo", self.s.vm, "--machinereadable", timeout=30))
+        kv = self.read()
+        probs = vmguard.check(kv)
         snaps, current = self.snapshots()
         state = kv.get("VMState", "unknown")
         level = run_level(kv.get("GuestAdditionsRunLevel"))
@@ -78,7 +84,20 @@ class VmControl:
         return {"vm": self.s.vm, "state": state, "nic1": kv.get("nic1", "unknown"),
                 "cable": kv.get("cableconnected1", "unknown"), "snapshots": snaps, "current_snapshot": current,
                 "clean_snapshot": self.s.clean_snapshot, "action": self.action, "run_level": level,
-                "memory_mb": as_int(kv.get("memory")), "cpus": as_int(kv.get("cpus"))}   # 0.41.0 Lab tab
+                "memory_mb": as_int(kv.get("memory")), "cpus": as_int(kv.get("cpus")),   # 0.41.0 Lab tab
+                # 0.45.0 (INV-6): settings that must stay off, from VirtualBox; the page shows them in a bar
+                "guard": [{"level": p.level, "text": p.text} for p in probs],
+                "guard_fix": vmguard.command_line(self.s.vm, probs)}
+
+    def fix_settings(self) -> tuple[list[str], list[str]]:
+        """0.45.0: close every blocking setting (clipboard, drag-and-drop, shared folders, cards 2-8, card 1 to
+        NAT). Only while the VM is off; the caller checks that. Returns (what was fixed, what is still open),
+        both read back from VirtualBox."""
+        before = vmguard.blocks(vmguard.check(self.read()))
+        for call in vmguard.fix_args(self.s.vm, before):
+            self._vbm(*call)
+        after = vmguard.blocks(vmguard.check(self.read()))
+        return [p.text for p in before], [p.text for p in after]
 
     def track(self, state: str, level: int | None) -> None:
         """Keep the badge clocks (see __init__) in step with what VirtualBox just said."""
@@ -122,7 +141,7 @@ class VmControl:
     def state_since(self) -> tuple[str, str]:
         """(VMState, VMStateChangeTime), one host-side call. The time changes whenever the VM starts, stops or is
         restored, so it names this boot (0.38.0: the host remembers a passed version check for it)."""
-        kv = self._kv(self._vbm("showvminfo", self.s.vm, "--machinereadable", timeout=30))
+        kv = self.read()
         return kv.get("VMState", "unknown"), kv.get("VMStateChangeTime", "")
 
     def cable(self) -> str:

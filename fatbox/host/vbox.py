@@ -59,7 +59,7 @@ EXPLAIN = (
 # 0.39.1: VirtualBox says these while Windows in a running VM is still bringing its Guest Additions up (just
 # after a boot or a restore). Steps before the cable goes in wait them out (Controller.ready_ping) instead of failing.
 NOT_READY = ("Guest Additions are not installed or not ready", "execution service is not ready",
-             "current status is: starting", "current status is: terminated")  # 0.39.2: terminated too (live)
+             "current status is: starting", "current status is: terminated")  # 0.39.2: terminated too
 
 
 def not_ready(raw: str) -> bool:
@@ -127,7 +127,7 @@ class VBox:
         """Copy one host file into a guest folder over guest control (0.42.0 Update VM: the host's code, host to
         VM only; nothing ever comes back this way)."""
         s = self.s
-        # 0.42.1 live (VirtualBox 7, win 2): without a trailing separator the target is taken as a FILE name and
+        # 0.42.1 (VirtualBox 7): without a trailing separator the target is taken as a FILE name and
         # copyto fails with just "File copy failed". new-test-vm.ps1 always passed "C:\fatbox-setup\".
         sep = "/" if guest_dir.startswith("/") else "\\"
         target = guest_dir.rstrip("\\/") + sep

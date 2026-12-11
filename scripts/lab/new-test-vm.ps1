@@ -1,5 +1,5 @@
 <#
-FatBox: build a fresh test VM from a Windows ISO (T-19). No existing VM (FlareVM or other) is needed.
+FatBox: build a fresh test VM from a Windows ISO (T-19). No existing VM is needed.
 
 Run on the PC whose VirtualBox will hold the test VM (this PC in a one-PC lab, the test PC in a two-machine
 lab), in a normal PowerShell as the user who will own the VM:
@@ -7,8 +7,9 @@ lab), in a normal PowerShell as the user who will own the VM:
   powershell -ExecutionPolicy Bypass -File .\new-test-vm.ps1 -Iso D:\Win11_Eval.iso
 
 It takes 30-90 minutes and needs no clicks after the start. What it does:
- 1. Creates the VM with safe settings: NAT network with the cable unplugged, clipboard and drag-and-drop off,
-    no shared folders, no USB, no audio, 3D off, EFI + TPM 2.0 (Windows 11 needs them).
+ 1. Creates the VM with safe settings: NAT on card 1 with the cable unplugged and no other network card, the VM
+    can't reach this PC's own services, clipboard (and its file transfers) and drag-and-drop off, no shared
+    folders, no USB, no audio, 3D off, EFI + TPM 2.0 (Windows 11 needs them).
  2. Installs Windows unattended (VirtualBox's own installer) with Guest Additions.
  3. Plugs the cable in, copies provision-vm.ps1 in and runs it: Python 3.13, Git, the VC++ runtime, FatBox
     (VM side, pinned libraries), Defender exclusion, Windows Update and SmartScreen off.
@@ -65,9 +66,10 @@ $p1 = $p2 = $null
 icacls $PasswordFile /inheritance:r /grant:r "$($env:USERNAME):F" "SYSTEM:F" | Out-Null
 
 VBM modifyvm $Name --cpus $Cpus --memory $MemoryMB --vram 128 --graphicscontroller vboxsvga `
-    --firmware efi --tpm-type 2.0 --nic1 nat --cableconnected1 off `
-    --clipboard-mode disabled --drag-and-drop disabled --usb-ohci off --usb-ehci off --usb-xhci off `
-    --audio-enabled off --accelerate-3d off --ioapic on
+    --firmware efi --tpm-type 2.0 --nic1 nat --cableconnected1 off --nat-localhostreachable1 off `
+    --clipboard-mode disabled --clipboard-file-transfers disabled --drag-and-drop disabled `
+    --usb-ohci off --usb-ehci off --usb-xhci off --audio-enabled off --accelerate-3d off --ioapic on `
+    --nic2 none --nic3 none --nic4 none --nic5 none --nic6 none --nic7 none --nic8 none
 $disk = Join-Path $folder "$Name.vdi"
 VBM createmedium disk --filename $disk --size ($DiskGB * 1024) --format VDI
 VBM storagectl $Name --name SATA --add sata --controller IntelAhci --portcount 2

@@ -37,7 +37,7 @@ def main(argv: list[str] | None = None) -> int:
     f.add_argument("--budget", type=int, default=400, help="time budget for the whole fetch, 60..1800 s")
     f.add_argument("--small-first", action="store_true")
     sub.add_parser("update-vm", help="update FatBox in the VM (network on only while it runs)")
-    lb = sub.add_parser("lab", help="two-machine lab (T-19): pair = make this PC's key, check = test the link")
+    lb = sub.add_parser("lab", help="two-machine lab: pair = make this PC's key, check = test the link")
     lb.add_argument("action", choices=["pair", "check"])
     sub.add_parser("shortcut", help="put a 'FatBox Host' shortcut on the desktop that opens the GUI with no console window")
     windowless = sys.stdout is None or sys.stderr is None  # started by pythonw.exe (the desktop shortcut)
@@ -114,7 +114,10 @@ def lab_cmd(action: str, s) -> int:
         print(("made" if made else "kept") + f" this PC's lab key: {lab.key_path(s)}")
         print("\nOn the test PC (the one whose VirtualBox holds the test VM), in PowerShell 'Run as administrator',")
         print("in the FatBox folder's scripts\\lab, run (HOST_IP = this PC's IP on the link to the test PC):\n")
-        print(f'  powershell -ExecutionPolicy Bypass -File .\\lab-setup.ps1 -HostAddress HOST_IP -PublicKey "{pub}"\n')
+        # 0.45.1: with this PC's VM, user and Python: the gate on the test PC allows only those (it used to fall
+        # back to fatbox-vm / analyst, the wrong VM for anyone who named theirs differently)
+        print(f'  powershell -ExecutionPolicy Bypass -File .\\lab-setup.ps1 -HostAddress HOST_IP -PublicKey "{pub}"'
+              f' -Vm "{s.vm}" -GuestUser "{s.guest_user}" -GuestPython "{s.guest_python}"\n')
         print("Then here: set [lab] in host.toml (python -m fatbox.host init shows it) and run:  python -m fatbox.host lab check")
         return 0
     results = lab.run_checks(s, Controller(s).version_check)

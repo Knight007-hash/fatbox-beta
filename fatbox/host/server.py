@@ -26,6 +26,8 @@ from fatbox.host.vmstatus import badge, progress
 
 log = logging.getLogger("fatbox.host")
 PAGE = Path(__file__).with_name("page.html")
+# 0.45.1: was 64 KB, about 950 picked rows; Save/Discard/Delete take up to 5000 (library.MAX_ROWS, ~67 bytes each)
+POST_MAX_BYTES = 512 * 1024
 # 0.27.0: the only file served besides the page: the browser tab icon. A fixed name, never a path from the URL.
 ASSETS = {"/assets/favicon.png": ("favicon.png", "image/png"),
           # 0.43.0: Theodor Kittelsen, Svartedauden (1900), public domain (assets/art/CREDITS.txt)
@@ -193,7 +195,9 @@ HUNG = {"paused", "stuck", "gurumeditation", "stopping", "starting"}
 # 0.39.3: snapshots only while the VM is off. A snapshot of a running VM saves its RAM to a .sav file on the
 # host, and that RAM can hold plain sample bytes (INV-1, INV-2).
 VM_ACTIONS = {"start": OFF, "shutdown": RUNNING, "poweroff": RUNNING | HUNG, "network": RUNNING | OFF,
-              "snapshot": OFF, "revert": RUNNING | HUNG | OFF, "delete-snapshot": RUNNING | OFF}
+              "snapshot": OFF, "revert": RUNNING | HUNG | OFF, "delete-snapshot": RUNNING | OFF,
+              # 0.45.0: VirtualBox changes these settings only on a VM that is off and holds no saved memory
+              "fix-settings": {"poweroff", "aborted"}}
 
 
 def vm_action(vm: VmControl, job: Job, action: str, body: dict) -> None:
@@ -202,6 +206,8 @@ def vm_action(vm: VmControl, job: Job, action: str, body: dict) -> None:
     VM's reports into the host library first; if that fails it stops, unless {"unsaved_ok": true}."""
     if action not in VM_ACTIONS:
         raise LookupError(action)
+    if action == "fix-settings" and job.ctl.s.lab.remote:  # the gate on the test PC never lets FatBox change settings
+        raise ValueError("two-machine lab: run the command shown in the red bar on the test PC")
     if (action in ("poweroff", "revert", "delete-snapshot") or (action == "network" and body.get("on"))) \
             and body.get("confirm") is not True:
         raise ValueError("confirmation required")
@@ -241,7 +247,17 @@ def vm_action(vm: VmControl, job: Job, action: str, body: dict) -> None:
             job.ctl.library.mark_all_gone()
             job.add(f"--- VM reverted to '{name}' and left off (Start boots it fresh); its reports stay in the library")
         elif action == "network":
+            if body.get("on"):  # 0.45.0: never online while a sharing or network setting is open
+                job.ctl.guard_check(vm.read(), stop="The network stayed off")
             vm.set_network(bool(body.get("on")))
+        elif action == "fix-settings":
+            fixed, left = vm.fix_settings()
+            if fixed:
+                job.add("--- Fix settings: closed " + "; ".join(fixed))
+            if left:
+                raise ValueError("still not safe: " + "; ".join(left))
+            job.add("--- VM settings fixed (checked with VirtualBox). If your clean snapshot was taken with them on, "
+                    "a revert brings them back: start the VM, then Make clean snapshot.")
         elif action == "delete-snapshot":
             uuid = str(body.get("uuid", "")).lower()
             d = job.ctl.snapshot_view()["default"]
@@ -268,19 +284,20 @@ def make_handler(ctl: Controller, job: Job, port: int, token: str, vm: VmControl
         kind, prog = job.badge_job()
         info["badge"] = badge(info["state"], info.get("run_level"), vm.action, vm.action_note == "clean", kind, prog,
                               vm.booted_s(), vm.was_ready, vm.shutdown_at is not None)
-        info["lab"] = {"layout": ctl.s.lab.layout, "address": ctl.s.lab.address, "problem": ctl.lab_problem()}
+        info["lab"] = {"layout": ctl.s.lab.layout, "address": ctl.s.lab.address, "problem": ctl.lab_problem(),
+                       "remote": ctl.s.lab.remote}
         return info
 
     def lab_map() -> dict:
         """0.41.0 Lab tab: this PC, its test VM and whether another VM of that size would fit in RAM."""
         from fatbox import __version__
-        from fatbox.host.labmap import fits, host_memory
+        from fatbox.host.labmap import RESERVE_MB, fits, host_memory
         info = vm_info()
         remote = ctl.s.lab.remote
         mem = None if remote else host_memory()
         size = info.get("memory_mb") or 0
         host = {"total_mb": mem[0], "free_mb": mem[1]} if mem else None
-        return {"version": __version__, "layout": ctl.s.lab.layout, "address": ctl.s.lab.address, "host": host,
+        return {"version": __version__, "layout": ctl.s.lab.layout, "address": ctl.s.lab.address, "host": host, "reserve_mb": RESERVE_MB,
                 "another_fits": fits(mem[1], size) if mem and size else None,
                 "vms": [{"name": info["vm"], "active": True, "state": info["state"], "memory_mb": info.get("memory_mb"),
                          "cpus": info.get("cpus"), "clean_snapshot": info.get("clean_snapshot") or "",
@@ -403,7 +420,7 @@ def make_handler(ctl: Controller, job: Job, port: int, token: str, vm: VmControl
                 length = int(self.headers.get("Content-Length") or 0)
             except ValueError:
                 length = -1
-            if not 0 <= length <= 64 * 1024:  # a negative length would read until the client hangs up
+            if not 0 <= length <= POST_MAX_BYTES:  # a negative length would read until the client hangs up
                 return self._json({"error": "bad Content-Length"}, 400)
             try:
                 body = json.loads(self.rfile.read(length) or b"{}")
@@ -562,7 +579,7 @@ def serve(ctl: Controller, open_browser: bool = True) -> None:
     branch = ctl.branch()
     if branch and branch != "main":
         note = (f"this host runs FatBox from git branch '{branch}', not main. Normal use: "
-                "git checkout main, then git pull (Update VM only installs what is on main).")
+                "git checkout main, then git pull.")
         print("NOTE: " + note)
         job.add("--- note: " + note)
     holder: list[ThreadingHTTPServer] = []

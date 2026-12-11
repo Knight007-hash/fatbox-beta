@@ -11,8 +11,8 @@ What it does (each step says so as it runs):
  2. Lets you pick the VM; asks once for the free MalwareBazaar key (Enter = later).
  3. Makes a random password for a local user 'fatbox' in the VM (your own VM account is not touched), saves it
     in %APPDATA%\fatbox-host\guest.pw (only you can read it) and writes host.toml for this VM.
- 4. Safe VM settings: NAT, VM cannot reach this PC's own services, clipboard / drag-and-drop / shared folders /
-    USB / audio / 3D off (INV-6).
+ 4. Safe VM settings: NAT on card 1 and no other network card, VM cannot reach this PC's own services, clipboard
+    (and its file transfers) / drag-and-drop / shared folders / USB / audio / 3D off (INV-6).
  5. Puts two discs in the VM: "FatBox setup" (Setup.cmd + provision-vm.ps1 + a one-off settings file) and
     VirtualBox's Guest Additions. Plugs the network in and starts the VM.
  6. You: sign in to Windows in the VM, open the FatBox disc, double-click Setup.cmd, click Yes. That's all.
@@ -191,12 +191,14 @@ $labJson = Join-Path $home_ "lab.json"   # the GUI's lab layout wins over host.t
 Say "host.toml written for VM '$Vm' (One PC layout)"
 
 # 4. Safe VM settings (VM off)
-Say "safe VM settings: NAT, no access to this PC's own services, no clipboard, drag-and-drop, shared folders, USB, audio or 3D"
+Say "safe VM settings: NAT only, no access to this PC's own services, no clipboard, drag-and-drop, shared folders, USB, audio or 3D"
 foreach ($m in ($info | Select-String '^SharedFolderNameMachineMapping\d+="(.*)"')) {
     VBM sharedfolder remove $Vm --name $m.Matches.Groups[1].Value
 }
 VBM modifyvm $Vm --nic1 nat --cableconnected1 off --nat-localhostreachable1 off --clipboard-mode disabled `
-    --drag-and-drop disabled --usb-ohci off --usb-ehci off --usb-xhci off --audio-enabled off --accelerate-3d off
+    --clipboard-file-transfers disabled --drag-and-drop disabled --usb-ohci off --usb-ehci off --usb-xhci off `
+    --audio-enabled off --accelerate-3d off `
+    --nic2 none --nic3 none --nic4 none --nic5 none --nic6 none --nic7 none --nic8 none
 
 # 5. The setup disc: Setup.cmd + provision-vm.ps1 + a one-off settings file (password, key, repo)
 $repo = (Quiet git -C $root remote get-url origin).Trim() -replace '\.git$', ''

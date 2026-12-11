@@ -4,7 +4,6 @@ config.toml and data/ are git-ignored, so a pull never touches them.
 """
 from __future__ import annotations
 
-import base64
 import os
 import re
 import shutil
@@ -13,10 +12,8 @@ import sys
 from pathlib import Path
 
 REPO_DIR = Path(__file__).resolve().parents[1]
-# FatBox's own copy of the read-only GitHub token. Windows Credential Manager hides saved logins from
-# sessions the host starts through VBoxManage guestcontrol, so the host's Update VM button can't use it.
-TOKEN_FILE = Path.home() / ".fatbox" / "github-token"
-TOKEN_RE = re.compile(r"^[A-Za-z0-9_]{20,255}$")  # GitHub token alphabet; also keeps it a safe header value
+# 0.45.1: the VM never holds a GitHub token. Older FatBox kept one here (`set-token`); update() deletes it.
+OLD_TOKEN_FILE = Path.home() / ".fatbox" / "github-token"
 
 
 class UpdateError(Exception):
@@ -27,59 +24,33 @@ AUTH_HINTS = ("authentication failed", "could not read username", "terminal prom
               "403", "repository not found", "invalid username or password")
 
 
-def save_token(token: str, path: Path | None = None) -> Path:
-    path = path or TOKEN_FILE
-    token = token.strip()
-    if not TOKEN_RE.match(token):
-        raise UpdateError("that doesn't look like a GitHub token (letters, digits and _ only)")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(token + "\n", encoding="utf-8")
-    return path
-
-
-def _token_args(path: Path | None = None) -> list[str]:
-    """`git -c` options that send the token from TOKEN_FILE and skip the credential helper. Passed as -c, not
-    through GIT_CONFIG_* variables, which the VM's Git for Windows did not apply. No file: nothing changes and
-    Credential Manager is used as before."""
+def remove_old_token(path: Path | None = None) -> bool:
+    """Delete a GitHub token an older FatBox saved in the VM. True if one was there."""
+    path = path or OLD_TOKEN_FILE
     try:
-        token = (path or TOKEN_FILE).read_text(encoding="utf-8").strip()
+        path.unlink()
     except FileNotFoundError:
-        return []
-    if not TOKEN_RE.match(token):
-        raise UpdateError(f"{path or TOKEN_FILE} is not a valid token; set it again: python -m fatbox set-token")
-    basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
-    return ["-c", "credential.helper=", "-c", f"http.https://github.com/.extraheader=Authorization: Basic {basic}"]
-
-
-def token_from_credential_manager() -> str | None:
-    """The token Git Credential Manager saved in this (interactive) session, if any. Never opens a window."""
-    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "Never"}
-    try:
-        r = subprocess.run(["git", "credential", "fill"], input="protocol=https\nhost=github.com\n\n",
-                           capture_output=True, text=True, timeout=30, env=env)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    for line in r.stdout.splitlines():
-        if line.startswith("password=") and TOKEN_RE.match(line[9:].strip()):
-            return line[9:].strip()
-    return None
+        return False
+    print("removed an old GitHub token from this VM (FatBox no longer uses one)", flush=True)
+    return True
 
 
 FETCH_TIMEOUT_S = 1800  # 0.18.0 adds ~15 MB (capa rules + signatures): minutes on the VM's slow link
 
 
 def _git(*args: str, cwd: Path, timeout: int = 300) -> str:
-    # No terminal prompts: a missing/expired token must fail loudly, not hang. GCM's window still works.
-    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    # No prompts and no saved logins: the VM never signs in to GitHub. A refused fetch fails at once.
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "Never"}
     try:
-        r = subprocess.run(["git", *_token_args(), *args], cwd=cwd, capture_output=True, text=True, timeout=timeout, env=env)
+        r = subprocess.run(["git", "-c", "credential.helper=", *args], cwd=cwd, capture_output=True, text=True,
+                           timeout=timeout, env=env)
     except subprocess.TimeoutExpired:
         raise UpdateError(f"git {' '.join(args)} timed out after {timeout}s (slow or blocked network?)")
     if r.returncode != 0:
         msg = (r.stderr or r.stdout).strip()
         if any(h in msg.lower() for h in AUTH_HINTS):
-            msg += ("\nGitHub refused (private repo, no access from this VM). Nothing to set up in the VM: "
-                    "click Update VM in the host's GUI, which copies the host's code in (0.42.0).")
+            msg += ("\nGitHub refused (private repo). The VM never signs in to GitHub: click Update VM in the "
+                    "host's GUI, which copies the host's code in.")
         raise UpdateError(f"git {' '.join(args)} failed:\n{msg}")
     return r.stdout.strip()
 
@@ -96,6 +67,7 @@ def update(repo: Path = REPO_DIR, python: str = sys.executable, install: bool = 
     if dirty:
         raise UpdateError("local edits to tracked files would be overwritten:\n" + dirty +
                           "\nKeep them: git stash   |   Drop them: git checkout -- .")
+    remove_old_token()
 
     if not fetch:
         keep_only_vm_files(repo)

@@ -6,7 +6,7 @@ The host sends these values as allow-listed command options with each fetch and 
 one again (it trusts no caller). The VM's config.toml is never edited from the GUI. API keys are not settings:
 they stay in the VM and are never shown or typed in the browser.
 
-The unpack limit is the SPEC zip-bomb guard: 25, 50 or 100 MB. It can go lower, never higher or off.
+The unpack limit is the zip-bomb guard: 25, 50 or 100 MB. It can go lower, never higher or off.
 """
 from __future__ import annotations
 

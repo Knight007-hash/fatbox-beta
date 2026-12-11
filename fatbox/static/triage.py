@@ -95,8 +95,9 @@ def score(r: dict) -> tuple[int, list[str]]:
             add(10, f"high-entropy sections: {', '.join(hi)}")
         if any(s["perms"] == "RWX" for s in pe["sections"]):
             add(10, "RWX section")
-        if pe["entrypoint_section"] is None or (pe["entrypoint_section"] and
-                                                pe["entrypoint_section"].lower() not in (".text", "code", ".code")):
+        no_ep_dll = pe.get("is_dll") and int(pe["entrypoint"], 16) == 0  # 0.45.1: resource-only DLL, nothing runs
+        if not no_ep_dll and (pe["entrypoint_section"] is None or (pe["entrypoint_section"] and
+                              pe["entrypoint_section"].lower() not in (".text", "code", ".code"))):
             add(5, f"entrypoint outside .text ({pe['entrypoint_section']})")
         if pe["import_count"] < 10 and not pe["is_dotnet"]:
             add(10, f"very few imports ({pe['import_count']}) -> likely packed / dynamic resolution")

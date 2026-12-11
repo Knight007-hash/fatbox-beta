@@ -286,7 +286,7 @@ def test_badge_lands_in_the_library_and_is_checked_on_read(tmp_path):
     assert lib.rows() == [] and "1 damaged row" in lib.take_notes()[0]
 
 
-# ---- 0.17.1: what the live test taught (a sample with UPX section names that isn't UPX-packed) ------------------
+# ---- 0.17.1: learned from practice (a sample with UPX section names that isn't UPX-packed) ------------------
 def test_renamed_upx_sections_are_explained_not_trusted():
     pe = pe_info([("UPX0", 4.66), ("UPX1", 6.54), (".rsrc", 4.15)])
     pe["packer_hints"] = ["UPX"]

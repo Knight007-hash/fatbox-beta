@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Callable
 
 from fatbox import __version__
-from fatbox.host import codepush, validate
+from fatbox.host import codepush, validate, vmguard
 from fatbox.host.library import Library
 from fatbox.host.prefs import Prefs, browse_filters, fetch_flags
 from fatbox.host.snapshots import SnapshotPrefs
@@ -26,6 +26,9 @@ from fatbox.host.vbox import NO_WINDOW, GuestError, VBox, explain, not_ready, sh
 from fatbox.host.vmctl import OFF_STATES, VmControl
 
 MODES = {"recent", "latest", "tag", "signature", "file_type"}
+LIST_LIMIT = 1000  # rows asked of `fatbox list`; a full list may hide more (0.45.1)
+CAPPED_MSG = ("The VM has 1000 or more samples, more than FatBox copies at once, so some reports may not be in "
+              "the library")
 VERSION_RE = re.compile(r"^FatBox (\d{1,4}\.\d{1,4}\.\d{1,4})$")
 VALUE_RE = re.compile(r"^[A-Za-z0-9._\- ]{0,64}\Z")
 
@@ -162,7 +165,7 @@ STILL_ON = "the VM's network is STILL ON: click Disconnect, or power off the VM"
 
 def host_branch() -> str | None:
     """The git branch of the HOST's own FatBox checkout (host side, trusted). None when unknown or detached.
-    Update VM installs what is on GitHub main, so a host on another branch can run a version the VM can't get."""
+    Update VM gives the VM this branch's code; in a two-machine lab the VM only gets what is on GitHub."""
     try:
         r = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=Path(__file__).resolve().parents[2],
                            capture_output=True, text=True, timeout=5, creationflags=NO_WINDOW)
@@ -172,11 +175,12 @@ def host_branch() -> str | None:
     return branch if r.returncode == 0 and branch and branch != "HEAD" else None
 
 
-def off_main_note(branch: str | None) -> str:
+def off_main_note(branch: str | None, remote: bool = False) -> str:
+    """0.45.1: the two-PC part only in a two-machine lab, where it is true."""
     if not branch or branch == "main":
         return ""
-    return (f" Note: the host runs from git branch '{branch}', not main. Update VM only installs what is on GitHub"
-            " main, so merge that branch's PR first, or put the host back on main: git checkout main, then git pull.")
+    return (f" Note: this PC runs git branch '{branch}'. Update VM gives the VM the same code"
+            + (" (two PCs: only what is on GitHub)." if remote else "."))
 
 
 class Laps:
@@ -206,7 +210,7 @@ class Controller:
     retry_pause_s = 2.0   # between attempts to unplug it
     poll_s = 2.0          # while waiting for the VM to stop or for Windows to be ready (0.38.0: was 5 s)
     settle_s = 30.0       # after a fresh boot, before the clean snapshot: let Windows finish its start-up work
-    ready_timeout_s = 600      # 0.39.2: was 300; live VBox.log: VBoxService came up 2 to 10 min after power-on
+    ready_timeout_s = 600      # 0.39.2: was 300; VBoxService has come up 2 to 10 min after power-on
     push_fallback_dir = r"C:\Users\Public"   # 0.42.1: Update VM's second place for the code bundle (any user can write)
     not_ready_wait_s = 600     # 0.39.1 (0.39.2: was 120, 0.39.3: was 300, now = ready_timeout_s): a running VM whose guest control is not up yet: wait this long
     acpi_wait_s = 30           # after the ACPI power button, before asking Windows itself (0.18.2; 0.28.0: was 60)
@@ -275,14 +279,14 @@ class Controller:
         elif vm is None:
             msg = f"The VM answered with an unknown version. Fetch is off until it runs FatBox {host}: click Update VM."
         elif tuple(map(int, vm.split("."))) < tuple(map(int, host.split("."))):
-            msg = (f"The VM runs FatBox {vm}, the host {host}. Fetch is off until they match: click Update VM."
-                   + off_main_note(self.branch()))
+            msg = (f"The VM runs FatBox {vm}, this PC {host}. Fetch is off until they match: click Update VM."
+                   + off_main_note(self.branch(), self.s.lab.remote))
         else:
-            msg = f"The VM is newer ({vm}) than the host ({host}). Fetch is off until they match: run git pull on the host."
+            msg = f"The VM is newer ({vm}) than this PC ({host}). Fetch is off until they match: run git pull on this PC."
         return {"host": host, "vm": vm, "ok": vm == host, "message": msg}
 
     def list_samples(self) -> list[dict]:
-        rc, out, err = self.vbox.run(["list", "--json", "--limit", "1000"], 120, validate.LIST_MAX_BYTES)
+        rc, out, err = self.vbox.run(["list", "--json", "--limit", str(LIST_LIMIT)], 120, validate.LIST_MAX_BYTES)
         self._check(rc, err, "list")
         return validate.sample_list(out)
 
@@ -309,7 +313,11 @@ class Controller:
         if state != "running":
             raise GuestError(f"the VM is '{state}': showing the library only")
         rows = self.list_samples()
-        return self.library.sync(rows, self._vm_report, say, complete=len(rows) < 1000)
+        got = self.library.sync(rows, self._vm_report, say, complete=len(rows) < LIST_LIMIT)
+        # 0.45.1: a full list may hide more samples. Then not everything is known to be saved, and nothing that
+        # wipes the VM (Revert, Make clean snapshot, auto-revert) may treat it as saved.
+        got["capped"] = len(rows) >= LIST_LIMIT
+        return got
 
     def save_before_revert(self, say: Callable[[str], None]) -> str | None:
         """Before a revert wipes the VM: copy everything first. Returns what could not be saved, or None."""
@@ -320,6 +328,8 @@ class Controller:
             return f"The library could not be updated ({e})"
         if got["missing"]:
             return f"{got['missing']} report(s) could not be saved to the library"
+        if got["capped"]:
+            return CAPPED_MSG
         return None
 
     # ---- snapshots (T-8) ---------------------------------------------------
@@ -420,7 +430,7 @@ class Controller:
 
     def _shut_down(self, say: Callable[[str], None]) -> None:
         """Clean Windows shutdown: the ACPI power button first. Windows ignores it when its power button is set to
-        "do nothing" or "sleep" (0.18.1 live test), so after acpi_wait_s FatBox asks Windows itself
+        "do nothing" or "sleep" (0.18.1), so after acpi_wait_s FatBox asks Windows itself
         (`fatbox shutdown --yes` runs shutdown.exe /s in the VM). Returns when the VM is off or time is up."""
         self.vm.shutdown()
         if self._wait_off(self.acpi_wait_s) or self._cancel.is_set():
@@ -449,6 +459,8 @@ class Controller:
         got = self.sync_library(say)
         if got["missing"]:
             raise GuestError(f"{got['missing']} report(s) could not be saved: nothing was wiped, no snapshot taken")
+        if got["capped"]:
+            raise GuestError(CAPPED_MSG + ": nothing was wiped, no snapshot taken")
         say("--- clean snapshot 2/6: every report is in the library")
         rc, out, err = self.vbox.run(["wipe-data", "--yes"], 120, 64 * 1024)
         self._check(rc, err, "wipe-data")
@@ -477,6 +489,8 @@ class Controller:
                 raise GuestError("the VM did not power off: no snapshot taken")
         if self.vm.state() != "poweroff":
             raise GuestError(f"the VM is '{self.vm.state()}', not powered off: no snapshot taken")
+        # 0.45.0: settings can change while the VM runs; the photo keeps them, so check once more right before it
+        self.guard_check(self.vm.read(), stop="No snapshot taken")
         names = set(self.vm.snapshots()[0])
         base = f"clean-fatbox-{__version__}-{datetime.now(timezone.utc):%Y-%m-%d}"
         name = next(n for n in [base] + [f"{base}-{i}" for i in range(2, 100)] if n not in names)
@@ -489,7 +503,7 @@ class Controller:
             "as the default; starting the VM")
         self.vm.start(headless=True)
         self.wait_ready(say)
-        # 0.42.0 (live, win 2): the Guest Additions can answer once, then restart while Windows finishes starting
+        # 0.42.0: the Guest Additions can answer once, then restart while Windows finishes starting
         # up; wait them out again instead of failing
         v = self.version_check(self.ready_ping(say))
         left = self.list_samples()
@@ -562,9 +576,11 @@ class Controller:
         fixes it) run the same version as the host. 0.38.0: a version check that passed in this same boot (same
         VMStateChangeTime, less than 30 min ago) is not asked again: one guest round trip less per step. The
         check is about matching code, not safety: every answer from the VM is still validated (INV-4)."""
-        state, since = self.vm.state_since()
+        kv = self.vm.read()   # one host-side call: state, boot time and the sharing settings
+        state, since = kv.get("VMState", "unknown"), kv.get("VMStateChangeTime", "")
         if state != "running":
             raise GuestError(f"the VM is '{state}': start it first")
+        self.guard_check(kv, say)  # 0.45.0: every time, before the version shortcut below
         if not same_version:
             self.ready_ping(say)
             return
@@ -575,6 +591,18 @@ class Controller:
             self.forget_version()
             raise GuestError(v["message"])
         self._remember_version(True)
+
+    def guard_check(self, kv: dict[str, str], say: Callable[[str], None] | None = None,
+                    stop: str = "Nothing was started") -> None:
+        """0.45.0 (INV-6, INV-7): refuse while a sharing or network setting is open; warnings only get a log line.
+        kv is VirtualBox's own view (host side), never the guest's."""
+        probs = vmguard.check(kv)
+        if vmguard.blocks(probs):
+            raise GuestError(f"VM settings not safe: {vmguard.summary(probs)}. {stop}. "
+                             "Shut down the VM, then click Fix settings in the red bar.")
+        for p in probs:
+            if say:
+                say("--- warning: " + p.text)
 
     def cancel(self) -> bool:
         self._cancel.set()
@@ -666,7 +694,7 @@ class Controller:
         if self.snaps.load()["auto_revert"]:
             if self._cancel.is_set():
                 on_line("--- cancelled: no auto-revert")
-            elif got is None or got["missing"]:
+            elif got is None or got["missing"] or got["capped"]:
                 on_line("--- auto-revert skipped: not every report was saved. Click Refresh, then Revert")
             elif not revert_now:
                 self.revert_due = True  # every report is in the library: the caller reverts next
@@ -744,7 +772,7 @@ class Controller:
             on_line(f"--- VM now runs {said}")
             v = self.version_check(said)
             self._remember_version(v["ok"])
-            if not v["ok"]:  # e.g. the host runs code that is not on GitHub main yet: say so, don't leave a riddle
+            if not v["ok"]:  # e.g. a two-machine lab and code not on GitHub yet: say so
                 on_line("--- still different from the host: " + v["message"])
             self.lab_check(lambda: v)  # 0.38.1: the header's lab status follows at once (this answer, no 2nd ping)
         elif not self._cancel.is_set():

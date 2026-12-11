@@ -19,9 +19,9 @@ def default_home() -> Path:
 
 
 EXAMPLE = r'''# FatBox host controller settings. Keep this file OUT of the git repo.
-vm = "fatbox-vm"                 # exact VirtualBox VM name
+vm = "fatbox-vm"                        # exact VirtualBox VM name
 guest_user = "analyst"
-password_file = 'C:\Users\YOU\AppData\Roaming\fatbox-host\guest.pw'   # one line: analyst's VM password
+password_file = 'C:\Users\YOU\AppData\Roaming\fatbox-host\guest.pw'   # one line: the guest user's password
 guest_python = 'C:\Python313\python.exe' # in the VM run:  where python   (not the WindowsApps alias)
 guest_dir = 'C:\fatbox'
 vboxmanage = 'C:\Program Files\Oracle\VirtualBox\VBoxManage.exe'

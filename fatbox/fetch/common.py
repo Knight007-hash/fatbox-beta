@@ -3,18 +3,21 @@ from __future__ import annotations
 
 import logging
 import time
+import zipfile
+import zlib
 from dataclasses import dataclass, field
 from typing import Callable, Protocol
 
+import pyzipper
 import requests
 
 from fatbox.fetch.meta import TYPE_GROUPS, Filters, prefilter as meta_prefilter  # noqa: F401 (re-exported)
 from fatbox.static.basics import local_file_type
-from fatbox.store import UNPACKED_CAP, SampleTooLarge, Store, read_sample_from_zip, sha256_bytes
+from fatbox.store import UNPACKED_CAP, SampleTooLarge, Store, make_sample_zip, read_sample_from_zip, sha256_bytes
 
 log = logging.getLogger(__name__)
 
-# SPEC F-1 / Limits. Checked in the VM too, not only by the host (the VM trusts no caller).
+# Limits. Checked in the VM too, not only by the host (the VM trusts no caller).
 MAX_SAMPLES = 30
 MIN_BUDGET_S, MAX_BUDGET_S = 60, 1800
 MIN_START_S = 10   # with less time left than this, don't start another download
@@ -23,7 +26,8 @@ UNPACK_LIMITS_MB = (25, 50, 100)   # 0.23.0: the zip-bomb guard can be set LOWER
 
 # 0.23.0: file-type choices the host may send (--types). Each one lists MalwareBazaar's labels for it and the
 # label local_file_type() gives the real bytes (both are checked). Office documents and MSI installers are all
-# OLE files, so the bytes say "doc" for each. Scripts (js/vbs) are left out: their bytes can't be recognised
+# OLE files, so the bytes say "doc" for each; 0.45.1: the newer ones (docx, xlsx, pptx, docm, xlsm, pptm) are
+# zips, told apart by the names inside (basics.ooxml_type). Scripts (js/vbs) are left out: their bytes can't be recognised
 # reliably, so they would be downloaded and then dropped.
 ProgressFn = Callable[[int, int], None]  # (bytes_received, total_or_0)
 
@@ -153,7 +157,10 @@ def run_fetch(store: Store, source: Source, f: Filters, zip_password: str, max_b
     return added
 
 
-FETCH_ERRORS = (FetchError, SampleTooLarge, requests.RequestException, ValueError, RuntimeError)  # GUI uses it
+# GUI uses it. 0.45.1: a damaged or cut-off zip (bad zip, bad deflate data, ends too early) fails that one
+# sample only; before, it stopped the whole fetch and the rest of the queue was never tried.
+FETCH_ERRORS = (FetchError, SampleTooLarge, requests.RequestException, ValueError, RuntimeError,
+                zipfile.BadZipFile, pyzipper.BadZipFile, zlib.error, EOFError)  # pyzipper has its own class
 
 
 def fetch_one(store: Store, source: Source, item: dict, zip_password: str, max_bytes: int,
@@ -164,13 +171,15 @@ def fetch_one(store: Store, source: Source, item: dict, zip_password: str, max_b
     t0 = time.monotonic()
     zip_bytes = source.download_zip(sha, zip_password, max_bytes, deadline_s, progress)
     # The download cap (max_bytes) bounds what crosses the network; unpacking has its own fixed cap.
-    _, data = read_sample_from_zip(zip_bytes, zip_password, min(cap, UNPACKED_CAP))
+    name, data = read_sample_from_zip(zip_bytes, zip_password, min(cap, UNPACKED_CAP))
+    del zip_bytes  # 0.45.0: never stored as received (it may have no password): repacked below
     if sha256_bytes(data) != sha:
         raise FetchError("sha256 mismatch after download")
     # Authoritative type from the bytes themselves; source labels are often missing or coarse.
     ftype = local_file_type(data)
-    del data
     if file_types and ftype not in {t.lower() for t in file_types}:
         return "dropped", ftype, time.monotonic() - t0
-    store.add(sha, zip_bytes, {**item, "file_type": ftype}, source=source.name)
+    # INV-2: the vault only ever holds an AES zip FatBox made itself, in memory, from the checked bytes
+    store.add(sha, make_sample_zip(name, data, zip_password), {**item, "file_type": ftype}, source=source.name)
+    del data
     return "stored", ftype, time.monotonic() - t0

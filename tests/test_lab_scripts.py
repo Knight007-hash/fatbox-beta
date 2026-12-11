@@ -5,6 +5,26 @@ LAB = Path(__file__).resolve().parents[1] / "scripts" / "lab"
 NEW = (LAB / "new-test-vm.ps1").read_text(encoding="utf-8")
 PROV = (LAB / "provision-vm.ps1").read_text(encoding="utf-8")
 LOCK = (LAB / "lock-vm.ps1").read_text(encoding="utf-8")
+HOSTSETUP = (LAB.parent / "setup-host.ps1").read_text(encoding="utf-8")
+
+
+# 0.45.0: what every script that sets up a VM must switch off, besides its own items below (INV-6, INV-7)
+SHUT = ("--clipboard-file-transfers disabled", "--nat-localhostreachable1 off",
+        *(f"--nic{n} none" for n in range(2, 9)))
+
+
+def test_every_setup_script_closes_all_doors():
+    for name, text in (("new-test-vm", NEW), ("lock-vm", LOCK), ("setup-host", HOSTSETUP)):
+        for setting in SHUT:
+            assert setting in text, (name, setting)
+
+
+def test_powered_off_check_works_on_line_arrays():
+    """VBoxManage output is an array of lines: `$info -notmatch` keeps every other line, so it is never empty and
+    lock-vm.ps1 refused a VM that was off. Only `-not ($info -match ...)` is right."""
+    for name, text in (("lock-vm", LOCK), ("setup-host", HOSTSETUP)):
+        assert "$info -notmatch" not in text, name
+    assert "-not ($info -match '^VMState=\"poweroff\"')" in LOCK
 
 
 def test_new_vm_is_isolated_by_default():
@@ -18,8 +38,7 @@ def test_secrets_never_on_a_command_line():
     assert "--password-file=" in NEW and "--password=" not in NEW
     assert "-Token" not in NEW and "Read-Host \"Read-only GitHub token" not in NEW   # 0.42.0: no token at all
     assert "Remove-Item $tmp" in NEW                       # the host-side bundle copy is deleted
-    assert "Remove-Item $TokenFile" in PROV                # by hand (c) only
-    assert "extraheader" in PROV and "x-access-token:$token@" not in PROV   # never stored in .git\config
+    assert "-c credential.helper= clone $Repo $Dest" in PROV   # 0.45.1: by hand (c) never signs in to GitHub
 
 
 def test_network_only_while_provisioning():
@@ -40,14 +59,11 @@ def test_mid_range_defaults():
 
 
 def test_existing_vm_path():
-    assert '[string]$TokenFile = ""' in PROV and "Read-Host" in PROV      # runs on its own (asks only for the MalwareBazaar key)
+    assert "Read-Host \"MalwareBazaar API key" in PROV                    # runs on its own, asks only for the key
     assert "VBoxService" in PROV                                          # Guest Additions are required
     for setting in ("--cableconnected1 off", "--clipboard-mode disabled", "--drag-and-drop disabled",
                     "--usb-xhci off", "--audio-enabled off", "sharedfolder remove"):
         assert setting in LOCK, setting
-
-
-HOSTSETUP = (LAB.parent / "setup-host.ps1").read_text(encoding="utf-8")
 
 
 def test_one_pc_setup_unplugs_and_cleans_up_always():                  # T-23, INV-7
@@ -97,7 +113,7 @@ def test_no_drive_qualified_variables_in_scripts():
 
 
 def test_setup_discs_reuse_the_vms_sata_controller():
-    """0.40.2 live test: a VM made in VirtualBox already has a SATA controller, and a second one is refused."""
+    """0.40.2: a VM made in VirtualBox already has a SATA controller, and a second one is refused."""
     assert 'storagecontrollertype$i=`"IntelAhci`"' in HOSTSETUP      # finds the VM's own SATA controller
     assert "$ownCtl = $false" in HOSTSETUP and "--medium none" in HOSTSETUP   # takes out only its own drives
     assert "if ($ownCtl -and $state -ne \"running\")" in HOSTSETUP    # never removes the VM's own controller
@@ -112,18 +128,25 @@ def test_vm_picker_takes_number_or_name_and_failure_is_not_reported_as_done():
 
 
 def test_guest_additions_disc_by_path():
-    """0.40.3 live test: VBoxManage 7.2 refused "--medium additions" ("Could not find file ...\\additions")."""
+    """0.40.3: VBoxManage 7.2 refused "--medium additions" ("Could not find file ...\\additions")."""
     assert "--medium additions" not in HOSTSETUP and "--medium $gaIso" in HOSTSETUP
     assert "Default Guest Additions ISO" in HOSTSETUP and "VBoxGuestAdditions.iso" in HOSTSETUP
 
 
-def test_beta_never_asks_for_a_github_token():                         # fatbox-beta is public: no token, ever
+def test_a_refused_clone_points_to_the_setup_disc():
+    """0.45.1: no token question any more (it was asked here since 0.40.4). A private repo refuses the plain clone,
+    and the error says what to do instead."""
+    assert "run scripts\\setup-host.ps1 on the PC instead" in PROV
+
+
+def test_never_asks_for_a_github_token():
+    """0.45.1: no GitHub token anywhere, private copy and fatbox-beta alike (was beta-only before)."""
     import re
     for name, text in (("provision-vm.ps1", PROV), ("new-test-vm.ps1", NEW), ("setup-host.ps1", HOSTSETUP)):
         for line in text.splitlines():
             if "Read-Host" in line:
                 assert not re.search(r"token|github|pat\b", line, re.I), f"{name} asks for a token: {line.strip()}"
-    assert "fatbox-beta" in PROV and "fatbox-beta" in NEW
+        assert "x-access-token" not in text and "TokenFile" not in text and "github-token" not in text, name
     assert "ghToken" not in HOSTSETUP and "token =" not in HOSTSETUP    # no token on the setup disc either
     assert "$setup.token" not in PROV
 

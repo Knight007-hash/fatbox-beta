@@ -34,7 +34,7 @@ CREATE INDEX IF NOT EXISTS idx_status ON samples(status);
 """
 
 
-# Zip-bomb guard (SPEC Limits): a sample is never unpacked past this, whatever any setting says. Not a
+# Zip-bomb guard: a sample is never unpacked past this, whatever any setting says. Not a
 # verdict on the file: a padded binary can be real malware, it is just more than this lab analyses safely.
 UNPACKED_CAP = 100 * 1024 * 1024
 
@@ -72,6 +72,10 @@ class Store:
         return self.db.execute("SELECT 1 FROM samples WHERE sha256=?", (sha256,)).fetchone() is not None
 
     def add(self, sha256: str, zip_bytes: bytes, meta: dict, source: str) -> Path:
+        # 0.45.0 (INV-2): the only place that writes to the vault refuses a zip it can't see is locked. Callers
+        # repack every sample with make_sample_zip first; this is the guard if a future path ever forgets.
+        if not zip_is_locked(zip_bytes):
+            raise ValueError("refused: the zip is not password-protected (INV-2)")
         path = self.zip_path_for(sha256)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(zip_bytes)
@@ -140,8 +144,18 @@ def read_sample_from_zip(zip_source: Path | bytes, password: str, max_bytes: int
         return info.filename, data
 
 
+def zip_is_locked(zip_bytes: bytes) -> bool:
+    """True when the zip has members and every one of them is encrypted (bit 0 of its flags: ZipCrypto or AES)."""
+    try:
+        with pyzipper.AESZipFile(io.BytesIO(zip_bytes)) as zf:
+            members = [i for i in zf.infolist() if not i.is_dir()]
+    except Exception:  # any zip FatBox can't read is not one it can call locked
+        return False
+    return bool(members) and all(i.flag_bits & 0x1 for i in members)
+
+
 def make_sample_zip(name: str, data: bytes, password: str) -> bytes:
-    """Wrap bytes in an AES zip (used for manual imports and tests)."""
+    """Wrap bytes in an AES zip. 0.45.0: every sample goes into the vault this way, fetched or imported (INV-2)."""
     buf = io.BytesIO()
     with pyzipper.AESZipFile(buf, "w", compression=pyzipper.ZIP_DEFLATED, encryption=pyzipper.WZ_AES) as zf:
         zf.setpassword(password.encode())

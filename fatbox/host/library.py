@@ -27,6 +27,28 @@ from fatbox.host.vbox import GuestError
 MAX_ROWS = validate.LIBRARY_MAX_ROWS   # nothing is ever deleted automatically; past this, new ones aren't saved
 MIN_FREE_BYTES = 500 * 1024 * 1024    # below this free disk on the host, new reports aren't saved
 ROW_KEYS = ("status", "priority", "score", "signature", "file_type", "file_name", "tags", "fetched_at", "error")
+# 0.45.1: MAX_ROWS rows of this size stay under validate.INDEX_MAX_BYTES. Before, a hostile VM's long names and
+# tags pushed the index over it within about 10 syncs; it was then "damaged" and rebuilt, losing rows that had no
+# report file (fetched-only samples, discard marks).
+ROW_MAX_BYTES = 3 * 1024
+ROW_TEXT = ("signature", "file_type", "file_name", "error")
+
+
+def _size(row: dict) -> int:
+    return len(json.dumps(row))  # ensure_ascii, as _save writes it: one byte per character
+
+
+def _fit(row: dict) -> dict:
+    """A row cut down to ROW_MAX_BYTES: shorter text and fewer tags first, then less. Only what is shown in the
+    list is cut; the report file keeps everything."""
+    if _size(row) <= ROW_MAX_BYTES:
+        return row
+    for n_text, n_tags, n_tag in ((80, 10, 30), (20, 0, 0)):
+        row = {**row, **{k: row[k][:n_text] for k in ROW_TEXT if isinstance(row.get(k), str)},
+               "tags": [t[:n_tag] for t in (row.get("tags") or [])[:n_tags]]}
+        if _size(row) <= ROW_MAX_BYTES:
+            break
+    return row
 
 
 def _atomic_write(path: Path, text: str) -> None:
@@ -112,7 +134,12 @@ class Library:
 
     def _save(self, lib: dict[str, dict]) -> None:
         self.dir.mkdir(parents=True, exist_ok=True)
-        _atomic_write(self.index_path, json.dumps({"version": 1, "rows": list(lib.values())}, indent=0))
+        text = json.dumps({"version": 1, "rows": [_fit(r) for r in lib.values()]}, indent=0)
+        if len(text) > validate.INDEX_MAX_BYTES:  # 0.45.1: a too-big index would be read as damaged and rebuilt
+            self.notes.append("library: the index would be over its size limit; kept the old one, so the latest "
+                              "changes are not saved")
+            return
+        _atomic_write(self.index_path, text)
 
     # ---- read ----------------------------------------------------------------
     def rows(self) -> list[dict]:

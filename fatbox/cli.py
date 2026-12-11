@@ -22,7 +22,7 @@ BROWSE_MAX = 1000   # rows in a browse list
 
 
 def bounded(lo: int, hi: int):
-    """argparse type: an int in lo..hi, else a clear error (the VM checks limits itself, SPEC F-1)."""
+    """argparse type: an int in lo..hi, else a clear error (the VM checks limits itself)."""
     def parse(text: str) -> int:
         try:
             n = int(text)
@@ -168,9 +168,15 @@ def cmd_fetch(cfg, store, args) -> int:
 
 def cmd_browse(cfg, store, args) -> int:
     """T-13: the candidate list only (metadata, no files), as JSON for the host GUI. Downloads nothing."""
+    import requests
+
     from fatbox.fetch.common import AuthError, FetchError
     try:
         rows = make_source(cfg, "bazaar", args).list_candidates()
+    except requests.RequestException as e:  # 0.45.1: network down: one plain line, not a traceback
+        print(f"browse failed: could not reach MalwareBazaar ({type(e).__name__}). Check the internet "
+              "connection, then click Browse again.", file=sys.stderr)
+        return 2
     except (AuthError, FetchError, ValueError) as e:
         print(f"browse failed: {e}", file=sys.stderr)
         return 2
@@ -207,11 +213,12 @@ def cmd_import(cfg, store, args) -> int:
     raw = p.read_bytes()
     if raw.startswith(b"PK"):
         name, data = read_sample_from_zip(raw, args.password or cfg.zip_password, UNPACKED_CAP)
-        zip_bytes = raw if not args.password else make_sample_zip(name, data, cfg.zip_password)
     else:
         log.warning("importing a plaintext file: delete the original once imported")
         name, data = p.name, raw
-        zip_bytes = make_sample_zip(name, data, cfg.zip_password)
+    del raw
+    # 0.45.0 (INV-2): always repacked, never stored as given (a zip may have no password)
+    zip_bytes = make_sample_zip(name, data, cfg.zip_password)
     sha = sha256_bytes(data)
     store.add(sha, zip_bytes, {"file_name": name, "tags": args.tag or []}, source="manual")
     print(sha)
@@ -528,24 +535,6 @@ def cmd_update(cfg, store, args) -> int:
         return 3
 
 
-def cmd_set_token(cfg, store, args) -> int:
-    import getpass
-    from fatbox.updater import UpdateError, save_token, token_from_credential_manager
-    token = token_from_credential_manager()
-    if token:
-        print("copied the token Windows Credential Manager already has for github.com")
-    else:
-        token = getpass.getpass("GitHub token (read-only, this repo only). Paste with RIGHT-CLICK, not Ctrl+V; "
-                                "typing is hidden: ")
-    try:
-        path = save_token(token)
-    except UpdateError as e:
-        print(f"{e}. Got {len(token.strip())} characters: paste with right-click, not Ctrl+V.", file=sys.stderr)
-        return 3
-    print(f"saved to {path}. Take a new clean snapshot so a revert keeps it.")
-    return 0
-
-
 def cmd_wipe_data(cfg, args) -> int:
     """T-8: empty the VM's sample store (vault, index, reports) before the host takes a clean snapshot. Only
     these three, under data_dir from the config; nothing else is touched. The host sends this only after
@@ -667,7 +656,6 @@ def build_parser() -> argparse.ArgumentParser:
     u.add_argument("--no-install", action="store_true", help="don't check or install the pinned libraries")
     u.add_argument("--no-fetch", action="store_true",
                    help="don't contact GitHub: the host's Update VM already copied its code in (0.42.0)")
-    sub.add_parser("set-token", help="save the read-only GitHub token for updates (also from the host's Update VM)")
     ls = sub.add_parser("list", help="show indexed samples")
     ls.add_argument("--limit", type=bounded(1, 1000), default=50, help="rows, 1..1000 (the host asks for 1000)")
     ls.add_argument("--json", action="store_true", help="JSON output (for the host controller)")
@@ -686,8 +674,8 @@ def main(argv: list[str] | None = None) -> int:
                         format="%(asctime)s %(levelname)-7s %(name)s: %(message)s")
     if args.cmd == "shutdown":
         return cmd_shutdown(args)
-    if args.cmd in ("update", "set-token"):
-        return {"update": cmd_update, "set-token": cmd_set_token}[args.cmd](None, None, args)
+    if args.cmd == "update":
+        return cmd_update(None, None, args)
     explicit = args.config is not None
     args.config = args.config or "config.toml"
     helper = args.cmd in ("triage-one", "file-analysis-one", "capa-one", "baseline-one")  # get the parent's -c as is

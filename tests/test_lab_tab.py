@@ -47,5 +47,19 @@ def test_labmap_endpoint(lab):  # noqa: F811
         v = m["vms"][0]
         assert v["active"] and v["name"] == ctl.s.vm and v["memory_mb"] == 8192 and v["cpus"] == 4
         assert m["host"] is None or m["another_fits"] in (True, False)
+        assert m["reserve_mb"] == RESERVE_MB
     finally:
         httpd.shutdown()
+
+
+def test_crypt_lab_tab_0_44():
+    """0.44.0: art-only header, thorn memory bar drawn from numbers only, numbers that add up, themed scrollbars."""
+    assert "static malware lab" not in PAGE and "Your lab" not in PAGE and 'id="lablayout"' not in PAGE
+    thorn = PAGE.split("function thorn(", 1)[1].split("function labMapRender", 1)[0]
+    assert "innerHTML" not in thorn and "textContent" not in thorn  # numbers only, no text from anywhere
+    assert 'toFixed(1)' in PAGE.split("const GB =", 1)[1].split("\n", 1)[0]
+    assert "Enough free memory to run a second test VM" in PAGE and "kept for Windows" in PAGE
+    css = PAGE.split("<style>", 1)[1].split("</style>", 1)[0]
+    # Chromium ignores ::-webkit-scrollbar when scrollbar-color is set, so that one stays in the fallback only
+    assert "::-webkit-scrollbar-thumb" in css and css.count("scrollbar-color") == 1
+    assert "@supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; scrollbar-color" in css

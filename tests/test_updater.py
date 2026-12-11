@@ -9,6 +9,13 @@ from fatbox.updater import UpdateError, update
 pytestmark = pytest.mark.skipif(not shutil.which("git"), reason="git not installed")
 
 
+@pytest.fixture(autouse=True)
+def _no_real_home(tmp_path, monkeypatch):
+    """update() deletes an old token file: never let a test touch the real home folder."""
+    import fatbox.updater as up
+    monkeypatch.setattr(up, "OLD_TOKEN_FILE", tmp_path / "no-home" / ".fatbox" / "github-token")
+
+
 def git(cwd, *args):
     subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=cwd, check=True,
                    capture_output=True)
@@ -82,7 +89,7 @@ def test_auth_failure_points_to_the_hosts_update_vm(repos, monkeypatch):
     real = up.subprocess.run
 
     def fake(cmd, **kw):
-        if cmd[:2] == ["git", "fetch"]:
+        if cmd[0] == "git" and "fetch" in cmd:
             return subprocess.CompletedProcess(cmd, 128, "", "fatal: Authentication failed for 'https://github.com/x/y.git/'")
         return real(cmd, **kw)
 
@@ -107,56 +114,46 @@ def test_no_fetch_never_contacts_github(repos, monkeypatch, capsys):
     assert "code from the host:" in capsys.readouterr().out
 
 
-def test_token_file_is_sent_by_git_not_credential_manager(repos, tmp_path, monkeypatch):
-    import base64
+def test_git_never_uses_a_saved_github_login(repos, monkeypatch):
+    """0.45.1: no token, no Credential Manager: every git call switches the helper off and never prompts."""
     import fatbox.updater as up
     _, vm = repos
-    tok = tmp_path / "home" / ".fatbox" / "github-token"
-    monkeypatch.setattr(up, "TOKEN_FILE", tok)
-    assert up._token_args() == []                     # no file: Credential Manager as before
-    for bad in ("short", "ghp_" + "a" * 30 + "\r\nX-Evil: 1", "a b" * 10):
-        with pytest.raises(UpdateError, match="doesn't look like"):
-            up.save_token(bad)
-    assert up.save_token("  github_pat_" + "A1_b" * 10 + "\n") == tok
-    args = up._token_args()
-    assert args[:2] == ["-c", "credential.helper="] and args[3].startswith("http.https://github.com/.extraheader=")
-    assert base64.b64decode(args[3].split()[-1]).decode() == "x-access-token:github_pat_" + "A1_b" * 10
-    # git really sees it (helper switched off) and a normal update still works with it
-    assert up._git("config", "--get", "http.https://github.com/.extraheader", cwd=vm).startswith("Authorization: Basic ")
-    assert update(vm, install=False) == 0
-    tok.write_text("not a token!\n")
-    with pytest.raises(UpdateError, match="set-token"):
-        update(vm, install=False)
-
-
-def test_set_token_command(tmp_path, monkeypatch, capsys):
-    import fatbox.updater as up
-    from fatbox.cli import main
-    monkeypatch.setattr(up, "TOKEN_FILE", tmp_path / ".fatbox" / "github-token")
-    monkeypatch.setattr(up, "token_from_credential_manager", lambda: None)
-    monkeypatch.setattr("getpass.getpass", lambda prompt: "github_pat_" + "x" * 30)
-    assert main(["set-token"]) == 0 and "snapshot" in capsys.readouterr().out
-    assert (tmp_path / ".fatbox" / "github-token").read_text().strip() == "github_pat_" + "x" * 30
-    monkeypatch.setattr("getpass.getpass", lambda prompt: "nope")
-    assert main(["set-token"]) == 3
-
-
-def test_set_token_copies_from_credential_manager(tmp_path, monkeypatch, capsys):
-    import fatbox.updater as up
-    from fatbox.cli import main
-    monkeypatch.setattr(up, "TOKEN_FILE", tmp_path / ".fatbox" / "github-token")
+    seen = []
     real = up.subprocess.run
 
-    def fake(cmd, **kw):
-        if cmd[:3] == ["git", "credential", "fill"]:
-            assert kw["env"]["GCM_INTERACTIVE"] == "Never"
-            return subprocess.CompletedProcess(cmd, 0, "protocol=https\nhost=github.com\nusername=me\n"
-                                                       "password=github_pat_" + "z" * 30 + "\n", "")
+    def spy(cmd, **kw):
+        if cmd[:1] == ["git"]:
+            seen.append((cmd, kw.get("env", {})))
         return real(cmd, **kw)
-    monkeypatch.setattr(up.subprocess, "run", fake)
-    monkeypatch.setattr("getpass.getpass", lambda prompt: pytest.fail("must not prompt"))
-    assert main(["set-token"]) == 0 and "Credential Manager" in capsys.readouterr().out
-    assert (tmp_path / ".fatbox" / "github-token").read_text().strip() == "github_pat_" + "z" * 30
+
+    monkeypatch.setattr(up.subprocess, "run", spy)
+    monkeypatch.setattr(up, "remove_old_token", lambda: False)
+    assert update(vm, install=False) == 0 and seen
+    for cmd, env in seen:
+        assert cmd[1:3] == ["-c", "credential.helper="] and "extraheader" not in " ".join(cmd), cmd
+        assert env["GIT_TERMINAL_PROMPT"] == "0" and env["GCM_INTERACTIVE"] == "Never"
+    assert not hasattr(up, "save_token") and not hasattr(up, "token_from_credential_manager")
+
+
+@pytest.mark.parametrize("fetch", [True, False])
+def test_update_deletes_an_old_token_left_in_the_vm(repos, tmp_path, monkeypatch, capsys, fetch):
+    import fatbox.updater as up
+    _, vm = repos
+    old = tmp_path / "home" / ".fatbox" / "github-token"
+    old.parent.mkdir(parents=True)
+    old.write_text("github_pat_" + "x" * 30 + "\n")
+    monkeypatch.setattr(up, "OLD_TOKEN_FILE", old)
+    assert update(vm, install=False, fetch=fetch) == 0
+    assert not old.exists() and "removed an old GitHub token" in capsys.readouterr().out
+    assert update(vm, install=False, fetch=fetch) == 0                 # nothing there: no note, no error
+    assert "removed an old GitHub token" not in capsys.readouterr().out
+
+
+def test_set_token_command_is_gone(capsys):
+    from fatbox.cli import main
+    with pytest.raises(SystemExit):
+        main(["set-token"])
+    assert "invalid choice" in capsys.readouterr().err
 
 
 # --- T-4: pinned libraries are checked on EVERY update -------------------------------------------------------

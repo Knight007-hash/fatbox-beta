@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import math
+import zipfile
+import zlib
 from collections import Counter
 
 MAGIC = [
@@ -70,4 +73,25 @@ def local_file_type(data: bytes) -> str:
         except (IndexError, ValueError):
             pass
         return "pe-malformed"
+    if kind == "zip":
+        return ooxml_type(data) or "zip"
     return {"ole": "doc", "script-ps": "ps1", "script-bat": "bat"}.get(kind, kind)
+
+
+OOXML = (("word/", "docx", "docm"), ("xl/", "xlsx", "xlsm"), ("ppt/", "pptx", "pptm"))
+
+
+def ooxml_type(data: bytes) -> str | None:
+    """0.45.1: docx/xlsx/pptx (and the macro kinds docm/xlsm/pptm) are zips; tell them apart by the names in the
+    zip's directory only. Nothing inside is unpacked, opened or run."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            names = zf.namelist()[:10000]
+    except (zipfile.BadZipFile, zlib.error, EOFError, ValueError, OSError, NotImplementedError):
+        return None
+    if "[Content_Types].xml" not in names:
+        return None
+    for folder, plain, macro in OOXML:
+        if any(n.startswith(folder) for n in names):
+            return macro if folder + "vbaProject.bin" in names else plain
+    return None

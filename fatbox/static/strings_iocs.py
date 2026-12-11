@@ -63,17 +63,26 @@ BEHAVIOUR_PATTERNS = [
 _BEHAVIOUR = [(re.compile(p, re.I), label, t) for p, label, t in BEHAVIOUR_PATTERNS]
 
 
+IOC_MAX_CHARS = 300  # 0.45.1: per IOC, like File Analysis strings; one 6 MB "URL" made a report the host refused
+
+
 def extract_strings(data: bytes, min_len: int = 6, cap: int = 20000) -> list[str]:
+    """ASCII and UTF-16 strings. 0.45.1: each kind has its own cap, so a file full of ASCII strings no longer
+    hides every UTF-16 one (Windows programs keep many URLs and paths as UTF-16)."""
     out: list[str] = []
-    for m in re.finditer(ASCII_TMPL % min_len, data):
-        out.append(m.group().decode("ascii"))
-        if len(out) >= cap:
-            return out
-    for m in re.finditer(UTF16_TMPL % min_len, data):
-        out.append(m.group().decode("utf-16le"))
-        if len(out) >= cap:
-            break
+    for tmpl, codec in ((ASCII_TMPL, "ascii"), (UTF16_TMPL, "utf-16le")):
+        n = 0
+        for m in re.finditer(tmpl % min_len, data):
+            out.append(m.group().decode(codec))
+            n += 1
+            if n >= cap:
+                break
     return out
+
+
+def _cut(items) -> list[str]:
+    """Each IOC at most IOC_MAX_CHARS (a cut one ends in "…"); duplicates after cutting count once, sorted."""
+    return sorted({s if len(s) <= IOC_MAX_CHARS else s[:IOC_MAX_CHARS - 1] + "…" for s in items})
 
 
 def _valid_ip(s: str) -> bool:
@@ -125,19 +134,19 @@ def network_iocs(iocs: dict) -> tuple[list[str], int]:
 
 def extract_iocs(strings: list[str]) -> dict:
     blob = "\n".join(strings)
-    urls = sorted(set(URL_RE.findall(blob)))
+    urls = _cut(URL_RE.findall(blob))
     all_ips = {ip for ip in IPV4_RE.findall(blob) if _valid_ip(ip)}
     private = {ip for ip in all_ips if ipaddress.IPv4Address(ip).is_private}
-    emails = sorted(set(EMAIL_RE.findall(blob)))
-    domains = sorted({m.group(0).lower() for m in DOMAIN_RE.finditer(blob) if m.group(1).lower() in TLDS})
+    emails = _cut(EMAIL_RE.findall(blob))
+    domains = _cut(m.group(0).lower() for m in DOMAIN_RE.finditer(blob) if m.group(1).lower() in TLDS)
     return {
         "urls": urls[:500],
         "ipv4": sorted(all_ips - private)[:500],
         "ipv4_private": sorted(private)[:100],
         "domains": domains[:500],
         "emails": emails[:200],
-        "registry": sorted(set(REG_RE.findall(blob)))[:300],
-        "paths": sorted(set(WINPATH_RE.findall(blob)))[:300],
+        "registry": _cut(REG_RE.findall(blob))[:300],
+        "paths": _cut(WINPATH_RE.findall(blob))[:300],
         "btc_addresses": sorted(set(BTC_RE.findall(blob)))[:50],
     }
 

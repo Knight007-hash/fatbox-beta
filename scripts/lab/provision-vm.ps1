@@ -22,7 +22,6 @@ What it does:
 never contacts GitHub for FatBox. By hand (c): a plain clone of the public repo. It never asks for a GitHub token.
 #>
 param(
-    [string]$TokenFile = "",
     [string]$Bundle = "",                       # 0.42.0: the host's FatBox code (git bundle); no GitHub, no token
     [switch]$NoPrompt,                          # unattended (new-test-vm.ps1): never ask anything
     [switch]$FromDisc,                          # T-23: settings come from fatbox-setup.json next to this script
@@ -123,18 +122,10 @@ if ($setup) {
     }
 }
 
-# Public repo: no token, never asked. -TokenFile only for a private copy.
-$token = ""
-if ($TokenFile) {
-    $token = (Get-Content $TokenFile -Raw).Trim()
-    Remove-Item $TokenFile -Force
-    if ($token -notmatch '^[A-Za-z0-9_]{20,255}$') { throw "token file is not a GitHub token" }
-}
-
 $dl = "C:\fatbox-setup\dl"
 New-Item -ItemType Directory -Force -Path $dl | Out-Null
 
-# 3. Windows Update and SmartScreen off, Defender out of FatBox's way (SPEC section 2, T-10)
+# 3. Windows Update and SmartScreen off, Defender out of FatBox's way (T-10)
 Say "Windows Update off, SmartScreen off, Defender exclusion for $Dest, sample upload off, sleep off"
 $au = "HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU"
 New-Item -Path $au -Force | Out-Null
@@ -198,16 +189,7 @@ if (-not (Test-Path $git)) {
 $env:Path = "C:\Program Files\Git\cmd;C:\Python313;C:\Python313\Scripts;" + $env:Path   # fresh installs
 $env:GIT_TERMINAL_PROMPT = "0"                 # a refused clone fails at once instead of opening a sign-in box
 
-# 5. FatBox, VM side. A token travels as a one-off header (as fatbox update does), never in .git\config.
-function Clone-FatBox($tok) {
-    $auth = @("-c", "credential.helper=")
-    if ($tok) {
-        $basic = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("x-access-token:$tok"))
-        $auth += @("-c", "http.https://github.com/.extraheader=Authorization: Basic $basic")
-    }
-    & $git @auth clone $Repo $Dest | Out-Host
-    return ($LASTEXITCODE -eq 0)
-}
+# 5. FatBox, VM side. The VM never signs in to GitHub (no saved login, no token).
 if ($Bundle -and -not (Test-Path (Join-Path $Dest ".git"))) {
     Say "FatBox code from the host (no GitHub, no token) to $Dest"
     Get-ChildItem $Dest -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne "setup-done.txt" } |
@@ -221,15 +203,11 @@ if (-not (Test-Path (Join-Path $Dest ".git"))) {
     Say "clone FatBox from $Repo to $Dest"
     Get-ChildItem $Dest -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne "setup-done.txt" } |
         Remove-Item -Recurse -Force -ErrorAction SilentlyContinue   # git clones only into an empty folder
-    $ok = Clone-FatBox $token
-    if (-not $ok) { throw "git clone failed: is the VM's network on? (the public repo needs no account or token)" }
+    & $git -c credential.helper= clone $Repo $Dest | Out-Host
+    if ($LASTEXITCODE -ne 0) {
+        throw "git clone failed: is the VM's network on? (the public repo needs no account or token)"
+    }
 }
-if ($token) {   # where 'python -m fatbox update' reads it (fatbox/updater.py TOKEN_FILE)
-    $tf = Join-Path $env:USERPROFILE ".fatbox\github-token"
-    New-Item -ItemType Directory -Force -Path (Split-Path $tf) | Out-Null
-    [IO.File]::WriteAllText($tf, "$token`n", (New-Object Text.UTF8Encoding $false))
-}
-$token = $null
 Say "install FatBox libraries (pinned, with hashes)"
 Push-Location $Dest
 if (-not (Test-Path "config.toml")) { Copy-Item "config.example.toml" "config.toml" }

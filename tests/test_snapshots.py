@@ -241,14 +241,14 @@ def test_start_drops_saved_memory_first(lab, monkeypatch, state):
     vm = j.load(open(f))
     vm["state"] = state
     j.dump(vm, open(f, "w"))
-    ctl.vm.start(headless=True)                             # the 0.18.0 live test failed exactly here
+    ctl.vm.start(headless=True)                             # 0.18.0 failed exactly here
     assert ctl.vm.state() == "running" and ctl.vm.cable() == "off"
 
 
 def test_windows_ignoring_the_power_button_is_shut_down_from_inside(lab, monkeypatch):
     ctl, _, th = lab
     ctl.acpi_wait_s = 0
-    monkeypatch.setenv("FAKE_ACPI_IGNORED", "1")           # the 0.18.1 live test: power button set to do nothing
+    monkeypatch.setenv("FAKE_ACPI_IGNORED", "1")           # 0.18.1: power button set to do nothing
     lines = []
     assert ctl.make_clean_snapshot(lines.append) == 0
     assert th.guest_log().count("shutdown cable=off") == 1  # 0.42.2: one shutdown (no restart), network off
@@ -273,7 +273,7 @@ def test_guest_shutdown_refused_without_yes(tmp_path, capsys):
 
 
 def test_windows_ignoring_every_shutdown_is_powered_off_and_still_snapshotted(lab, monkeypatch):
-    # 0.28.0 (live test 2026-11-19): Windows ignored the power button AND shutdown.exe; the clean snapshot used to
+    # 0.28.0: Windows ignored the power button AND shutdown.exe; the clean snapshot used to
     # fail after 180 s. Now the idle, empty, offline VM is powered off and photographed, and step 7 boots from it.
     ctl, _, th = lab
     ctl.shutdown_timeout_s = ctl.acpi_wait_s = 0
@@ -304,7 +304,7 @@ def test_guest_session_cut_by_shutdown_is_not_called_a_failure(lab, monkeypatch)
 
 
 def test_clean_snapshot_waits_when_guest_additions_restart_after_boot(lab):
-    """0.42.0 live (win 2): FatBox answered once after the restart, then the Guest Additions restarted while
+    """0.42.0: FatBox answered once after the restart, then the Guest Additions restarted while
     Windows finished starting up; the check at step 6 waits them out instead of failing the clean snapshot."""
     from fatbox.host.vbox import GuestError
     ctl, sha, th = lab
