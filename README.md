@@ -106,6 +106,6 @@ its native modules are built for 3.13 (`check_deps.py --wheels`), the 7-day wait
 
 MIT ([LICENSE](LICENSE)). Third-party rules in `rules/capa/` are Apache-2.0 (Mandiant).
 
-Special Hymns: 
+## Special Hymns: 
 To The All Father, O Old Great Master Sttled on the Old Mountain, O All Knowing One
 ALL HAIL THE HOLY PRECENCE, ABU ALI. 
